@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-service
+  namespace: rca-microservices
+  labels:
+    app: payment-service
+    part-of: rca-microservices
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: payment-service
+  template:
+    metadata:
+      labels:
+        app: payment-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3004"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: payment-service
+          image: rca-payment-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3004
+              name: http
+          envFrom:
+            - configMapRef:
+                name: rca-config
+          env:
+            - name: PORT
+              value: "3004"
+            - name: PAYMENT_DB_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: rca-config
+                  key: DB_HOST
+            - name: PAYMENT_DB_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: rca-config
+                  key: DB_PORT
+            - name: PAYMENT_DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: rca-config
+                  key: PAYMENT_DB_NAME
+            - name: PAYMENT_DB_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: rca-config
+                  key: DB_USER
+            - name: PAYMENT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rca-secrets
+                  key: DB_PASSWORD
+            - name: FAULT_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: rca-secrets
+                  key: FAULT_ADMIN_TOKEN
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 384Mi
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 3004
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3004
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-service
+  namespace: rca-microservices
+  labels:
+    app: payment-service
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3004
+      targetPort: 3004
+      name: http
+  selector:
+    app: payment-service

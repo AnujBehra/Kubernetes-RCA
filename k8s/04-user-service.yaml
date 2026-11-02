@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-service
+  namespace: rca-microservices
+  labels:
+    app: user-service
+    part-of: rca-microservices
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: user-service
+  template:
+    metadata:
+      labels:
+        app: user-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3001"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: user-service
+          image: rca-user-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3001
+              name: http
+          envFrom:
+            - configMapRef:
+                name: rca-config
+          env:
+            - name: PORT
+              value: "3001"
+            - name: USER_DB_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: rca-config
+                  key: DB_HOST
+            - name: USER_DB_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: rca-config
+                  key: DB_PORT
+            - name: USER_DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: rca-config
+                  key: USER_DB_NAME
+            - name: USER_DB_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: rca-config
+                  key: DB_USER
+            - name: USER_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rca-secrets
+                  key: DB_PASSWORD
+            - name: FAULT_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: rca-secrets
+                  key: FAULT_ADMIN_TOKEN
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 384Mi
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 3001
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3001
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-service
+  namespace: rca-microservices
+  labels:
+    app: user-service
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3001
+      targetPort: 3001
+      name: http
+  selector:
+    app: user-service

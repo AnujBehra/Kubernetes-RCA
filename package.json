@@ -1,0 +1,23 @@
+{
+  "name": "rca-microservices-root",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Multimodal Root Cause Analysis and Self-Healing Framework Testbed Microservices",
+  "workspaces": [
+    "shared",
+    "services/*"
+  ],
+  "scripts": {
+    "start:gateway": "node services/api-gateway/src/index.js",
+    "start:user": "node services/user-service/src/index.js",
+    "start:order": "node services/order-service/src/index.js",
+    "start:inventory": "node services/inventory-service/src/index.js",
+    "start:payment": "node services/payment-service/src/index.js",
+    "docker:up": "docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d --build",
+    "docker:down": "docker compose -f docker-compose.yml -f docker-compose.monitoring.yml down",
+    "test": "node tests/health.test.js && node tests/workflow.test.js && node tests/fault.test.js && node tests/harness.test.js && node tests/unmanaged.test.js",
+    "harness:server": "node harness/cli.js server",
+    "harness:discover": "node harness/cli.js discover",
+    "harness:benchmark": "node harness/cli.js benchmark-demo"
+  }
+}

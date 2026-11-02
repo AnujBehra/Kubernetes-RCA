@@ -1,0 +1,215 @@
+version: '3.8'
+
+networks:
+  rca-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local
+
+services:
+  # ── PostgreSQL Database Engine ──────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: rca-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: postgres
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-databases.sh:/docker-entrypoint-initdb.d/01-init-databases.sh:ro
+    networks:
+      - rca-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── User Service ────────────────────────────────────────────────────────────
+  user-service:
+    build:
+      context: .
+      dockerfile: services/user-service/Dockerfile
+    container_name: rca-user-service
+    restart: unless-stopped
+    environment:
+      PORT: 3001
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      USER_DB_HOST: postgres
+      USER_DB_PORT: 5432
+      USER_DB_NAME: users_db
+      USER_DB_USER: ${DB_USER:-postgres}
+      USER_DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+      FAULT_ADMIN_TOKEN: ${FAULT_ADMIN_TOKEN:-rca-chaos-token}
+      FAULT_HIGH_CPU: ${FAULT_HIGH_CPU:-false}
+      FAULT_HIGH_MEMORY: ${FAULT_HIGH_MEMORY:-false}
+      FAULT_MEMORY_LEAK: ${FAULT_MEMORY_LEAK:-false}
+      FAULT_LATENCY: ${FAULT_LATENCY:-false}
+      FAULT_ERROR_RATE: ${FAULT_ERROR_RATE:-0.0}
+      FAULT_DB_FAILURE: ${FAULT_DB_FAILURE:-false}
+      FAULT_SERVICE_DOWN: ${FAULT_SERVICE_DOWN:-false}
+    ports:
+      - "3001:3001"
+    networks:
+      - rca-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ── Inventory Service ───────────────────────────────────────────────────────
+  inventory-service:
+    build:
+      context: .
+      dockerfile: services/inventory-service/Dockerfile
+    container_name: rca-inventory-service
+    restart: unless-stopped
+    environment:
+      PORT: 3003
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      INVENTORY_DB_HOST: postgres
+      INVENTORY_DB_PORT: 5432
+      INVENTORY_DB_NAME: inventory_db
+      INVENTORY_DB_USER: ${DB_USER:-postgres}
+      INVENTORY_DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+      FAULT_ADMIN_TOKEN: ${FAULT_ADMIN_TOKEN:-rca-chaos-token}
+      FAULT_HIGH_CPU: ${FAULT_HIGH_CPU:-false}
+      FAULT_HIGH_MEMORY: ${FAULT_HIGH_MEMORY:-false}
+      FAULT_MEMORY_LEAK: ${FAULT_MEMORY_LEAK:-false}
+      FAULT_LATENCY: ${FAULT_LATENCY:-false}
+      FAULT_ERROR_RATE: ${FAULT_ERROR_RATE:-0.0}
+      FAULT_DB_FAILURE: ${FAULT_DB_FAILURE:-false}
+      FAULT_SERVICE_DOWN: ${FAULT_SERVICE_DOWN:-false}
+      FAULT_INVENTORY_TIMEOUT: ${FAULT_INVENTORY_TIMEOUT:-false}
+      FAULT_INVENTORY_TIMEOUT_MS: ${FAULT_INVENTORY_TIMEOUT_MS:-15000}
+    ports:
+      - "3003:3003"
+    networks:
+      - rca-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ── Payment Service ─────────────────────────────────────────────────────────
+  payment-service:
+    build:
+      context: .
+      dockerfile: services/payment-service/Dockerfile
+    container_name: rca-payment-service
+    restart: unless-stopped
+    environment:
+      PORT: 3004
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      PAYMENT_DB_HOST: postgres
+      PAYMENT_DB_PORT: 5432
+      PAYMENT_DB_NAME: payments_db
+      PAYMENT_DB_USER: ${DB_USER:-postgres}
+      PAYMENT_DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+      FAULT_ADMIN_TOKEN: ${FAULT_ADMIN_TOKEN:-rca-chaos-token}
+      FAULT_HIGH_CPU: ${FAULT_HIGH_CPU:-false}
+      FAULT_HIGH_MEMORY: ${FAULT_HIGH_MEMORY:-false}
+      FAULT_MEMORY_LEAK: ${FAULT_MEMORY_LEAK:-false}
+      FAULT_LATENCY: ${FAULT_LATENCY:-false}
+      FAULT_ERROR_RATE: ${FAULT_ERROR_RATE:-0.0}
+      FAULT_DB_FAILURE: ${FAULT_DB_FAILURE:-false}
+      FAULT_SERVICE_DOWN: ${FAULT_SERVICE_DOWN:-false}
+      FAULT_PAYMENT_FAIL: ${FAULT_PAYMENT_FAIL:-false}
+      FAULT_PAYMENT_FAILURE_RATE: ${FAULT_PAYMENT_FAILURE_RATE:-0.0}
+    ports:
+      - "3004:3004"
+    networks:
+      - rca-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ── Order Service ───────────────────────────────────────────────────────────
+  order-service:
+    build:
+      context: .
+      dockerfile: services/order-service/Dockerfile
+    container_name: rca-order-service
+    restart: unless-stopped
+    environment:
+      PORT: 3002
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ORDER_DB_HOST: postgres
+      ORDER_DB_PORT: 5432
+      ORDER_DB_NAME: orders_db
+      ORDER_DB_USER: ${DB_USER:-postgres}
+      ORDER_DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      USER_SERVICE_URL: http://user-service:3001
+      INVENTORY_SERVICE_URL: http://inventory-service:3003
+      PAYMENT_SERVICE_URL: http://payment-service:3004
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+      FAULT_ADMIN_TOKEN: ${FAULT_ADMIN_TOKEN:-rca-chaos-token}
+      FAULT_HIGH_CPU: ${FAULT_HIGH_CPU:-false}
+      FAULT_HIGH_MEMORY: ${FAULT_HIGH_MEMORY:-false}
+      FAULT_MEMORY_LEAK: ${FAULT_MEMORY_LEAK:-false}
+      FAULT_LATENCY: ${FAULT_LATENCY:-false}
+      FAULT_ERROR_RATE: ${FAULT_ERROR_RATE:-0.0}
+      FAULT_DB_FAILURE: ${FAULT_DB_FAILURE:-false}
+      FAULT_SERVICE_DOWN: ${FAULT_SERVICE_DOWN:-false}
+    ports:
+      - "3002:3002"
+    networks:
+      - rca-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+
+  # ── API Gateway ─────────────────────────────────────────────────────────────
+  api-gateway:
+    build:
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
+    container_name: rca-api-gateway
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      USER_SERVICE_URL: http://user-service:3001
+      ORDER_SERVICE_URL: http://order-service:3002
+      INVENTORY_SERVICE_URL: http://inventory-service:3003
+      PAYMENT_SERVICE_URL: http://payment-service:3004
+      GATEWAY_TIMEOUT_MS: ${GATEWAY_TIMEOUT_MS:-10000}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+      FAULT_ADMIN_TOKEN: ${FAULT_ADMIN_TOKEN:-rca-chaos-token}
+      FAULT_HIGH_CPU: ${FAULT_HIGH_CPU:-false}
+      FAULT_HIGH_MEMORY: ${FAULT_HIGH_MEMORY:-false}
+      FAULT_MEMORY_LEAK: ${FAULT_MEMORY_LEAK:-false}
+      FAULT_LATENCY: ${FAULT_LATENCY:-false}
+      FAULT_ERROR_RATE: ${FAULT_ERROR_RATE:-0.0}
+      FAULT_SERVICE_DOWN: ${FAULT_SERVICE_DOWN:-false}
+    ports:
+      - "3000:3000"
+    networks:
+      - rca-network
+    depends_on:
+      order-service:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
