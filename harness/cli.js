@@ -5,6 +5,8 @@ const K8sDiscovery = require('./lib/k8sDiscovery');
 const UniversalChaos = require('./lib/universalChaos');
 const EvaluationMetrics = require('./lib/evaluationMetrics');
 const UnmanagedConnector = require('./lib/unmanagedConnector');
+const MultimodalRcaEngine = require('./lib/rcaEngine');
+const SelfHealingEngine = require('./lib/selfHealing');
 const { createEvaluatorServer } = require('./evaluatorServer');
 
 const args = process.argv.slice(2);
@@ -117,6 +119,97 @@ async function main() {
       break;
     }
 
+    case 'analyze': {
+      console.log(`\n🧠 Running Multimodal Root Cause Analysis on namespace '${namespace}'...\n`);
+      const connector = new UnmanagedConnector({ namespace, kubeconfig, context });
+      const snapshot = await connector.getMultimodalSnapshot();
+      const rca = new MultimodalRcaEngine();
+      const diagnosis = rca.analyze(snapshot);
+
+      if (!diagnosis.hasAnomaly) {
+        console.log(`✅ Cluster in namespace '${namespace}' is currently HEALTHY. No anomalous root causes detected.`);
+      } else {
+        console.log(`🚨 ANOMALY DETECTED IN CLUSTER!`);
+        console.log(`   Root Cause Service:   ${diagnosis.rootCauseService}`);
+        console.log(`   Inferred Fault Type:  ${diagnosis.faultType}`);
+        console.log(`   Confidence Score:     ${(diagnosis.confidence * 100).toFixed(1)}%`);
+        console.log(`   Causal Path Chain:    ${diagnosis.causalPath.join(' ➔ ')}`);
+        console.log(`   Ranked Candidates:    ${diagnosis.rankedCandidates.join(', ')}`);
+        console.log(`   Inference Duration:   ${diagnosis.inferenceDurationMs}ms`);
+        console.log(`\n📋 Multimodal Evidence:`);
+        if (diagnosis.evidence.metrics.length > 0) {
+          console.log(`   Metrics: ${diagnosis.evidence.metrics.join(' | ')}`);
+        }
+        if (diagnosis.evidence.logs.length > 0) {
+          console.log(`   Logs:    ${diagnosis.evidence.logs.slice(0, 3).join(' | ')}`);
+        }
+        if (diagnosis.evidence.events.length > 0) {
+          console.log(`   Events:  ${diagnosis.evidence.events.join(' | ')}`);
+        }
+        if (diagnosis.recommendedAction) {
+          console.log(`\n🛠️  Recommended Self-Healing Action:`);
+          console.log(`   Action: ${diagnosis.recommendedAction.action}`);
+          console.log(`   Target: ${diagnosis.recommendedAction.service}`);
+          console.log(`   Advice: ${diagnosis.recommendedAction.description}`);
+        }
+      }
+      break;
+    }
+
+    case 'heal': {
+      const service = parseArg('--service', null);
+      const action = parseArg('--action', 'rollout_restart');
+      console.log(`\n🛠️  Executing Automated Self-Healing on '${service || 'all'}' in namespace '${namespace}'...\n`);
+      const healer = new SelfHealingEngine({ namespace, kubeconfig, context });
+      const res = await healer.remediate({ service, action });
+      console.log('Remediation Result:', JSON.stringify(res, null, 2));
+      break;
+    }
+
+    case 'auto': {
+      const intervalSec = parseInt(parseArg('--interval', '3'), 10);
+      const autoHeal = parseArg('--heal', 'true') === 'true';
+      console.log(`================================================================`);
+      console.log(`🤖 Autonomous RCA & Self-Healing Sentinel Loop Active`);
+      console.log(`   Namespace:    ${namespace}`);
+      console.log(`   Interval:     ${intervalSec}s`);
+      console.log(`   Auto-Healing: ${autoHeal ? 'ENABLED' : 'DISABLED'}`);
+      console.log(`================================================================\n`);
+
+      const connector = new UnmanagedConnector({ namespace, kubeconfig, context });
+      const rca = new MultimodalRcaEngine();
+      const healer = new SelfHealingEngine({ namespace, kubeconfig, context });
+
+      const checkCycle = async () => {
+        try {
+          const snapshot = await connector.getMultimodalSnapshot();
+          const diagnosis = rca.analyze(snapshot);
+
+          if (diagnosis.hasAnomaly && diagnosis.confidence >= 0.65) {
+            console.log(`[${new Date().toLocaleTimeString()}] 🚨 ROOT CAUSE DETECTED: Service '${diagnosis.rootCauseService}' (Fault: ${diagnosis.faultType}, Conf: ${(diagnosis.confidence * 100).toFixed(1)}%)`);
+            console.log(`     Causal Chain: ${diagnosis.causalPath.join(' ➔ ')}`);
+
+            if (autoHeal) {
+              console.log(`     Executing self-healing: ${diagnosis.recommendedAction?.action} on ${diagnosis.rootCauseService}...`);
+              const healRes = await healer.remediate({
+                service: diagnosis.rootCauseService,
+                action: diagnosis.recommendedAction?.action || 'rollout_restart'
+              });
+              console.log(`     ✅ Cluster self-healed in ${healRes.remediationDurationMs}ms! MTTR: ${healRes.mttrSeconds}s\n`);
+            }
+          } else {
+            process.stdout.write(`[${new Date().toLocaleTimeString()}] 🟢 All services operational in '${namespace}'.\r`);
+          }
+        } catch (err) {
+          console.error('Auto sentinel error:', err.message);
+        }
+      };
+
+      await checkCycle();
+      setInterval(checkCycle, intervalSec * 1000);
+      break;
+    }
+
     case 'benchmark-demo': {
       console.log(`\n📊 Running Automated Multi-Trial RCA Evaluation Benchmark Demo...\n`);
       const metrics = new EvaluationMetrics();
@@ -172,6 +265,15 @@ Commands:
 
   events           Fetch live Kubernetes warning events (OOM, Eviction, BackOff)
                    Usage: node harness/cli.js events --namespace <ns>
+
+  analyze          Run multimodal RCA analysis on cluster and localize root cause
+                   Usage: node harness/cli.js analyze --namespace <ns>
+
+  heal             Execute automated self-healing remediation (restart, scale, recycle)
+                   Usage: node harness/cli.js heal --namespace <ns> --service <svc> --action <action>
+
+  auto             Run autonomous sentinel loop with real-time RCA & self-healing
+                   Usage: node harness/cli.js auto --namespace <ns> [--interval 3] [--heal true]
 
   benchmark-demo   Run a sample benchmark trial scoring run and output academic report
                    Usage: node harness/cli.js benchmark-demo

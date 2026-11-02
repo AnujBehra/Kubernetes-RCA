@@ -15,9 +15,12 @@
     "start:payment": "node services/payment-service/src/index.js",
     "docker:up": "docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d --build",
     "docker:down": "docker compose -f docker-compose.yml -f docker-compose.monitoring.yml down",
-    "test": "node tests/health.test.js && node tests/workflow.test.js && node tests/fault.test.js && node tests/harness.test.js && node tests/unmanaged.test.js",
+    "test": "node tests/health.test.js && node tests/workflow.test.js && node tests/fault.test.js && node tests/harness.test.js && node tests/unmanaged.test.js && node tests/rcaEngine.test.js",
     "harness:server": "node harness/cli.js server",
     "harness:discover": "node harness/cli.js discover",
-    "harness:benchmark": "node harness/cli.js benchmark-demo"
+    "harness:benchmark": "node harness/cli.js benchmark-demo",
+    "rca:analyze": "node harness/cli.js analyze",
+    "rca:heal": "node harness/cli.js heal",
+    "rca:auto": "node harness/cli.js auto"
   }
 }

@@ -6,6 +6,8 @@ const K8sDiscovery = require('./lib/k8sDiscovery');
 const UniversalChaos = require('./lib/universalChaos');
 const EvaluationMetrics = require('./lib/evaluationMetrics');
 const UnmanagedConnector = require('./lib/unmanagedConnector');
+const MultimodalRcaEngine = require('./lib/rcaEngine');
+const SelfHealingEngine = require('./lib/selfHealing');
 
 /**
  * Universal Real-Time RCA Evaluation & Benchmark Daemon.
@@ -27,6 +29,11 @@ function createEvaluatorServer({
   const discovery = connector.discovery;
   const chaos = connector.chaos;
   const metrics = new EvaluationMetrics();
+  const rcaEngine = new MultimodalRcaEngine();
+  const selfHealing = new SelfHealingEngine({ namespace, kubeconfig, context, chaos });
+
+  let autoPilotInterval = null;
+  let autoPilotActive = false;
 
   // SSE client connections for real-time live evaluation streaming
   const sseClients = [];
@@ -93,6 +100,120 @@ function createEvaluatorServer({
   app.get('/api/unmanaged/events', async (req, res) => {
     const events = await connector.harvestEvents();
     res.json({ success: true, count: events.length, data: events });
+  });
+
+  // ── AUTONOMOUS MULTIMODAL RCA ENGINE & SELF-HEALING ──────────────────────────
+
+  // Perform live Multimodal Root Cause Analysis on current cluster state
+  app.post('/api/rca/analyze', async (req, res) => {
+    try {
+      const { namespace: targetNs } = req.body || {};
+      if (targetNs) {
+        connector.setNamespace(targetNs);
+        selfHealing.setNamespace(targetNs);
+      }
+
+      const snapshot = await connector.getMultimodalSnapshot();
+      const diagnosis = rcaEngine.analyze(snapshot);
+
+      broadcastSSE('rca_diagnosis', diagnosis);
+
+      res.json({
+        success: true,
+        data: {
+          snapshotSummary: {
+            serviceCount: snapshot.topology?.deployments?.length || 0,
+            logAnomalyCount: snapshot.logs?.anomalies?.length || 0,
+            eventCount: snapshot.events?.length || 0
+          },
+          diagnosis
+        }
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Execute Automated Self-Healing Remediation
+  app.post('/api/self-heal/execute', async (req, res) => {
+    try {
+      const { service, action, params, namespace: targetNs } = req.body || {};
+      if (targetNs) {
+        selfHealing.setNamespace(targetNs);
+      }
+
+      const activeChaos = chaos.getActiveChaos();
+      const faultInjectedAt = activeChaos ? activeChaos.injectedAt : null;
+
+      const result = await selfHealing.remediate({
+        service,
+        action: action || 'rollout_restart',
+        params: params || {},
+        faultInjectedAt
+      });
+
+      broadcastSSE('cluster_healed', result);
+
+      res.json({
+        success: true,
+        message: `Self-healing action '${result.action}' executed successfully on '${service || 'all'}'`,
+        result
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Toggle Autonomous RCA & Self-Healing Monitor (Auto-Pilot)
+  app.post('/api/rca/auto-pilot', (req, res) => {
+    const { enabled, intervalMs = 3000, autoHeal = true } = req.body || {};
+
+    if (enabled && !autoPilotActive) {
+      autoPilotActive = true;
+      autoPilotInterval = setInterval(async () => {
+        try {
+          const snapshot = await connector.getMultimodalSnapshot();
+          const diagnosis = rcaEngine.analyze(snapshot);
+
+          if (diagnosis.hasAnomaly && diagnosis.confidence >= 0.7) {
+            broadcastSSE('rca_anomaly_detected', diagnosis);
+
+            const activeChaos = chaos.getActiveChaos();
+            if (activeChaos) {
+              const evalScore = metrics.evaluateRun({
+                groundTruth: activeChaos,
+                prediction: diagnosis
+              });
+              broadcastSSE('prediction_evaluated', { score: evalScore, aggregate: metrics.getAggregateStats() });
+            }
+
+            if (autoHeal && diagnosis.rootCauseService) {
+              const healResult = await selfHealing.remediate({
+                service: diagnosis.rootCauseService,
+                action: diagnosis.recommendedAction?.action || 'rollout_restart',
+                faultInjectedAt: activeChaos?.injectedAt || null
+              });
+              broadcastSSE('cluster_healed', healResult);
+            }
+          }
+        } catch (_) {}
+      }, intervalMs);
+
+      broadcastSSE('auto_pilot_started', { intervalMs, autoHeal });
+      return res.json({ success: true, message: 'Autonomous RCA monitor enabled', active: true });
+    } else if (!enabled && autoPilotActive) {
+      clearInterval(autoPilotInterval);
+      autoPilotActive = false;
+      autoPilotInterval = null;
+      broadcastSSE('auto_pilot_stopped', {});
+      return res.json({ success: true, message: 'Autonomous RCA monitor disabled', active: false });
+    }
+
+    return res.json({ success: true, active: autoPilotActive });
+  });
+
+  app.get('/api/rca/auto-pilot/status', (req, res) => {
+    res.json({ success: true, active: autoPilotActive, history: selfHealing.getHistory() });
   });
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -198,7 +319,7 @@ function createEvaluatorServer({
     });
   });
 
-  return { app, discovery, chaos, metrics, connector };
+  return { app, discovery, chaos, metrics, connector, rcaEngine, selfHealing };
 }
 
 // Direct execution entrypoint
