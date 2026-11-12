@@ -3,6 +3,14 @@
 const { execSync } = require('child_process');
 const axios = require('axios');
 
+const FLIGHT_PORTS = {
+  'flight-gateway': 5500,
+  'flight-search': 5501,
+  'flight-booking': 5502,
+  'passenger-service': 5503,
+  'airline-payment': 5504
+};
+
 /**
  * Universal Chaos Injector for Kubernetes Applications.
  * Supports:
@@ -72,6 +80,26 @@ class UniversalChaos {
   async injectFault({ targetService, faultType, params = {} }) {
     const startTime = new Date().toISOString();
     let injectionDetails = {};
+
+    if ((this.namespace === 'flight-system' || this.namespace === 'sample-unmanaged-app') && FLIGHT_PORTS[targetService]) {
+      const targetPort = FLIGHT_PORTS[targetService];
+      try {
+        let mappedFault = faultType;
+        if (faultType === 'pod-kill' || faultType === 'service-outage') mappedFault = 'service-down';
+        await axios.post(`http://127.0.0.1:${targetPort}/api/fault`, { fault: mappedFault }, { timeout: 1000 });
+        injectionDetails = { service: targetService, port: targetPort, fault: mappedFault, action: 'unmanaged_http_fault' };
+        this.activeChaos = {
+          groundTruthService: targetService,
+          faultType,
+          injectedAt: startTime,
+          namespace: this.namespace,
+          details: injectionDetails
+        };
+        return this.activeChaos;
+      } catch (_) {
+        // Continue to native kubectl
+      }
+    }
 
     switch (faultType) {
       // 1. Pod Kill / Crash (Native K8s - Works on ANY app)
@@ -159,6 +187,14 @@ class UniversalChaos {
     }
 
     const { groundTruthService, faultType, details } = this.activeChaos;
+
+    if (this.namespace === 'flight-system' || this.namespace === 'sample-unmanaged-app') {
+      for (const port of Object.values(FLIGHT_PORTS)) {
+        try {
+          await axios.post(`http://127.0.0.1:${port}/api/restore`, {}, { timeout: 300 });
+        } catch (_) {}
+      }
+    }
 
     // Cleanup based on fault type
     if (faultType === 'service-outage') {

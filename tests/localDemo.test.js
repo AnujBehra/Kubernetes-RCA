@@ -211,3 +211,50 @@ test('Dashboard UI inline script parses cleanly with valid JavaScript syntax', (
     new vm.Script(match[1], { filename: 'harness/public/index.html' });
   });
 });
+
+test('Unmanaged Project (flight-system) - Discovery and RCA Causal Path Localization', async () => {
+  const K8sDiscovery = require('../harness/lib/k8sDiscovery');
+  const UnmanagedConnector = require('../harness/lib/unmanagedConnector');
+
+  const discovery = new K8sDiscovery('flight-system');
+  const topology = await discovery.discoverTopology();
+  assert.equal(topology.namespace, 'flight-system');
+  assert.equal(topology.deployments.length, 5);
+  assert.ok(topology.deployments.some(d => d.name === 'airline-payment'));
+  assert.ok(topology.deployments.some(d => d.name === 'flight-booking'));
+
+  const connector = new UnmanagedConnector({ namespace: 'flight-system' });
+  const graph = await connector.inferDependencyGraph(topology);
+  assert.ok(graph.edges.some(e => e.source === 'flight-booking' && e.target === 'airline-payment'));
+
+  const rca = new MultimodalRcaEngine();
+  const snapshot = {
+    connectedNamespace: 'flight-system',
+    topology: {
+      deployments: topology.deployments,
+      inferredDependencies: graph.edges
+    },
+    metrics: [
+      { serviceName: 'flight-gateway', status: 'UP', ready: true, httpErrors: 4 },
+      { serviceName: 'flight-booking', status: 'UP', ready: true, httpErrors: 4 },
+      { serviceName: 'airline-payment', status: 'DOWN', ready: false, httpErrors: 4 }
+    ],
+    logs: {
+      anomalies: [
+        { service: 'flight-gateway', line: 'Gateway booking request returned upstream error (status 402)' },
+        { service: 'flight-booking', line: 'Payment failed for booking: airline-payment returned 402' },
+        { service: 'airline-payment', line: 'Payment declined: Bank simulator rejected transaction' }
+      ]
+    },
+    events: [
+      { reason: 'Unhealthy', message: 'airline-payment /ready returned 503', involvedObject: { name: 'airline-payment' } }
+    ]
+  };
+
+  const diagnosis = rca.analyze(snapshot);
+  assert.equal(diagnosis.hasAnomaly, true);
+  assert.equal(diagnosis.rootCauseService, 'airline-payment');
+  assert.equal(diagnosis.faultType, 'payment_failure');
+  assert.ok(diagnosis.causalPath.includes('flight-booking'));
+  assert.equal(diagnosis.causalPath[diagnosis.causalPath.length - 1], 'airline-payment');
+});
