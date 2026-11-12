@@ -238,6 +238,21 @@ class UnmanagedConnector {
             if (mDb) dbErrors = parseInt(mDb[1], 10);
           } catch (_) {}
 
+          try {
+            const lRes = await axios.get(`http://127.0.0.1:${sPort}/logs`, { timeout: 250 });
+            if (Array.isArray(lRes.data.logs)) {
+              for (const l of lRes.data.logs) {
+                recentLogs.push({
+                  serviceName: sName,
+                  service: sName,
+                  line: l.msg || l.line,
+                  level: l.level,
+                  isAnomaly: l.isAnomaly || l.level === 'error' || l.level === 'warn'
+                });
+              }
+            }
+          } catch (_) {}
+
           liveMetrics.push({
             serviceName: sName,
             status: isReady ? 'UP' : 'DOWN',
@@ -259,6 +274,8 @@ class UnmanagedConnector {
       }
     }
 
+    const anomalousLogs = recentLogs.filter(l => l.isAnomaly);
+
     return {
       connectedNamespace: this.namespace,
       timestamp: new Date().toISOString(),
@@ -277,8 +294,9 @@ class UnmanagedConnector {
       },
       logs: {
         totalCaptured: recentLogs.length,
-        anomalousCount: errorLogs.length,
-        sample: recentLogs.slice(0, 20)
+        anomalousCount: anomalousLogs.length,
+        anomalies: anomalousLogs,
+        sample: recentLogs.slice(0, 30)
       },
       events: warningEvents.slice(0, 10)
     };
