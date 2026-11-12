@@ -95,3 +95,50 @@ npm test
   - **A**: `order-service` executes Saga compensation by calling `POST /inventory/release` to roll back reserved stock before returning `HTTP 402`.
 - **Q: Can this connect to an external Kubernetes app without changing its source code?**
   - **A**: Yes. `UnmanagedConnector` (`harness/lib/unmanagedConnector.js`) queries any Kubernetes namespace using `kubectl` (`K8sDiscovery`, `LogHarvester`, events, metrics) and feeds snapshots into the same `MultimodalRcaEngine` and `SelfHealingEngine`.
+
+---
+
+## 6. Testing an Arbitrary / Unmanaged External Project in Front of the Examiner
+
+An independent microservices project is located in:
+```text
+/Users/anujbehra/.gemini/antigravity/scratch/sample-unmanaged-app
+```
+It implements a complete **Flight Reservation & Booking System** with 5 microservices:
+`flight-gateway:5500`, `flight-search:5501`, `flight-booking:5502`, `passenger-service:5503`, and `airline-payment:5504`.
+
+### Live Demonstration Steps
+
+1. **Start the unmanaged flight application in a separate terminal:**
+   ```bash
+   cd /Users/anujbehra/.gemini/antigravity/scratch/sample-unmanaged-app
+   npm start
+   ```
+   *(Or for real Minikube: `kubectl apply -f ./k8s/` in namespace `flight-system`)*
+
+2. **Open the RCA Dashboard:**
+   Navigate to **http://localhost:8080** and open the **Universal RCA & Live Demo** tab.
+
+3. **Auto-Discover the Unmanaged App:**
+   - In **Kubernetes Namespace**, type: `flight-system`
+   - Click **Discover**.
+   - Notice the **Target Service / Deployment** dropdown immediately populates with:
+     `flight-gateway`, `flight-search`, `flight-booking`, `passenger-service`, and `airline-payment`.
+
+4. **Inject Real Chaos into the Unmanaged App:**
+   - Target Service: `airline-payment`
+   - Chaos Fault Type: `payment-fail` (or `db-failure`, `pod-kill`)
+   - Click **1. Inject Chaos**.
+   - The unmanaged flight app's automated bookings immediately begin failing (`HTTP 402 PAYMENT_FAILED` with seat hold compensation).
+
+5. **Run Multimodal RCA Localization:**
+   - Click **2. Run RCA Analysis**.
+   - The engine analyzes live telemetry and pinpoints:
+     - **Root Cause**: `airline-payment`
+     - **Causal Chain**: `flight-gateway (Ingress) -> flight-booking (Degraded) -> airline-payment [CULPRIT]`
+     - **Evaluation Trials**: Evaluates against ground truth with `PASS`, TTD, and TTL!
+
+6. **Execute Automated Self-Healing:**
+   - Click **Execute Self-Healing**.
+   - The engine clears the fault, resets the anomaly baseline, reports **MTTR**, and background bookings immediately return to `HTTP 201 CONFIRMED`!
+
