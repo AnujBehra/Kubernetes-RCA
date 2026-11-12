@@ -1,5 +1,6 @@
 'use strict';
 
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const K8sDiscovery = require('./lib/k8sDiscovery');
@@ -43,6 +44,11 @@ function createEvaluatorServer({
       client.write(`event: ${eventType}\ndata: ${JSON.stringify(data)}\n\n`);
     });
   }
+
+  // Serve plain control panel UI
+  app.get('/', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  });
 
   // 1. Health check of evaluation daemon
   app.get('/health', (req, res) => {

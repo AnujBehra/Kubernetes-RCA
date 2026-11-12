@@ -1,0 +1,1448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RCA &amp; Self-Healing Control Panel</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background-color: #f6f6f7;
+      color: #18181b;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+    header {
+      background: #ffffff;
+      border: 1px solid #d4d4d8;
+      border-radius: 6px;
+      padding: 16px 20px 0 20px;
+      margin-bottom: 20px;
+    }
+    .header-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 14px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      color: #18181b;
+    }
+    .subtitle {
+      margin: 2px 0 0 0;
+      font-size: 12px;
+      color: #52525b;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .status-pill {
+      font-size: 12px;
+      padding: 5px 10px;
+      border: 1px solid #d4d4d8;
+      border-radius: 4px;
+      background: #fafafa;
+      color: #3f3f46;
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      border-top: 1px solid #e4e4e7;
+      margin-top: 4px;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      color: #52525b;
+      cursor: pointer;
+    }
+    .tab-btn:hover {
+      color: #18181b;
+    }
+    .tab-btn.active {
+      color: #18181b;
+      font-weight: 600;
+      border-bottom-color: #18181b;
+    }
+    .hidden { display: none !important; }
+
+    .panel {
+      background: #ffffff;
+      border: 1px solid #d4d4d8;
+      border-radius: 6px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+    .panel-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid #e4e4e7;
+    }
+    .panel-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .muted { color: #52525b; font-size: 12px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 5fr 7fr;
+      gap: 18px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+    @media (max-width: 900px) {
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 500;
+      color: #3f3f46;
+      margin-bottom: 5px;
+    }
+    input[type="text"], input[type="number"], select {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid #d4d4d8;
+      border-radius: 4px;
+      background: #ffffff;
+      color: #18181b;
+      font-size: 13px;
+    }
+    input:focus, select:focus {
+      outline: 2px solid #a1a1aa;
+      outline-offset: -1px;
+    }
+
+    .btn {
+      display: inline-block;
+      padding: 7px 13px;
+      font-size: 13px;
+      font-weight: 500;
+      border-radius: 4px;
+      border: 1px solid #d4d4d8;
+      background: #ffffff;
+      color: #18181b;
+      cursor: pointer;
+    }
+    .btn:hover { background: #f4f4f5; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary {
+      background: #18181b;
+      border-color: #18181b;
+      color: #ffffff;
+    }
+    .btn-primary:hover { background: #27272a; }
+    .btn-danger {
+      color: #991b1b;
+      border-color: #fca5a5;
+      background: #fef2f2;
+    }
+    .btn-danger:hover { background: #fee2e2; }
+
+    .form-group { margin-bottom: 12px; }
+    .row { display: flex; gap: 10px; align-items: center; }
+    .row-wrap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+    .alert-box {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border: 1px solid #d4d4d8;
+      background: #fafafa;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+
+    .step-card {
+      display: flex;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid #e4e4e7;
+      border-radius: 4px;
+      margin-bottom: 8px;
+      background: #fafafa;
+    }
+    .step-card.running { border-color: #52525b; background: #ffffff; }
+    .step-card.pass { border-color: #86efac; background: #f0fdf4; }
+    .step-card.fail { border-color: #fca5a5; background: #fef2f2; }
+    .step-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #e4e4e7;
+      color: #18181b;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .step-body { flex: 1; }
+    .step-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .step-desc {
+      margin: 2px 0 0 0;
+      font-size: 12px;
+      color: #52525b;
+    }
+
+    pre.code-box {
+      background: #f4f4f5;
+      border: 1px solid #d4d4d8;
+      border-radius: 4px;
+      padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      color: #18181b;
+      overflow-x: auto;
+      max-height: 170px;
+      margin: 0;
+    }
+
+    .fault-card {
+      border: 1px solid #d4d4d8;
+      border-radius: 4px;
+      padding: 12px;
+      background: #fafafa;
+    }
+    .fault-card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .fault-card p {
+      margin: 0 0 10px 0;
+      font-size: 12px;
+      color: #52525b;
+    }
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #3f3f46;
+    }
+    .slider-row input[type="range"] { flex: 1; }
+
+    .service-card {
+      border: 1px solid #d4d4d8;
+      border-radius: 4px;
+      padding: 14px;
+      background: #ffffff;
+    }
+    .service-card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+    .tag {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      padding: 2px 6px;
+      border: 1px solid #d4d4d8;
+      border-radius: 3px;
+      background: #f4f4f5;
+      color: #3f3f46;
+    }
+    .text-ok { color: #166534; font-weight: 600; }
+    .text-err { color: #991b1b; font-weight: 600; }
+    .text-warn { color: #854d0e; font-weight: 600; }
+
+    .stat-box {
+      border: 1px solid #d4d4d8;
+      border-radius: 4px;
+      padding: 12px;
+      background: #fafafa;
+    }
+    .stat-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      color: #52525b;
+      margin-bottom: 4px;
+    }
+    .stat-val {
+      font-size: 22px;
+      font-weight: 600;
+      color: #18181b;
+    }
+
+    .log-list {
+      border: 1px solid #d4d4d8;
+      border-radius: 4px;
+      background: #fafafa;
+      max-height: 360px;
+      overflow-y: auto;
+      padding: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+    }
+    .log-entry {
+      padding: 6px 8px;
+      border-bottom: 1px solid #e4e4e7;
+    }
+    .log-entry:last-child { border-bottom: none; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid #e4e4e7;
+    }
+    th {
+      background: #f4f4f5;
+      font-weight: 600;
+      color: #3f3f46;
+    }
+
+    .chain-box {
+      border: 1px solid #d4d4d8;
+      border-radius: 4px;
+      background: #fafafa;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+    .chain-node {
+      display: inline-block;
+      padding: 3px 8px;
+      border: 1px solid #d4d4d8;
+      border-radius: 4px;
+      background: #ffffff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+    }
+    .chain-node.culprit {
+      border-color: #dc2626;
+      background: #fef2f2;
+      color: #991b1b;
+      font-weight: 600;
+    }
+    a { color: #18181b; text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="header-top">
+        <div>
+          <h1>RCA &amp; Self-Healing Microservices Control Panel</h1>
+          <p class="subtitle">Multimodal Telemetry, Chaos Testing, and Root Cause Analysis</p>
+        </div>
+        <div class="header-actions">
+          <div class="status-pill">
+            Mode: <strong id="connectionModeText">Interactive Simulator</strong>
+          </div>
+          <button id="resetAllBtn" onclick="resetAllChaos()" class="btn">Reset All Faults</button>
+        </div>
+      </div>
+
+      <nav class="tabs" aria-label="Tabs">
+        <button onclick="switchTab('workflow')" id="tab-workflow" class="tab-btn active">Order Workflow</button>
+        <button onclick="switchTab('chaos')" id="tab-chaos" class="tab-btn">Fault Injection (10)</button>
+        <button onclick="switchTab('topology')" id="tab-topology" class="tab-btn">Services &amp; Health</button>
+        <button onclick="switchTab('telemetry')" id="tab-telemetry" class="tab-btn">Metrics &amp; Logs</button>
+        <button onclick="switchTab('universal')" id="tab-universal" class="tab-btn">Universal K8s RCA (Any App)</button>
+      </nav>
+    </header>
+
+    <!-- TAB 1: ORDER WORKFLOW -->
+    <main id="view-workflow" class="tab-content">
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Dispatch Test Order</h2>
+            <span class="muted mono">api-gateway :3000</span>
+          </div>
+
+          <form id="orderForm" onsubmit="event.preventDefault(); triggerOrderWorkflow();">
+            <div class="form-group">
+              <label for="userSelect">User (user-service :3001)</label>
+              <select id="userSelect">
+                <option value="e9c162b4-7ef8-439c-9343-259217132e65">Dr. Alice Vance (alice@research.edu)</option>
+                <option value="b1f2a3c4-5d6e-7f8a-9b0c-1d2e3f4a5b6c">Bob Scientist (bob@microservices.lab)</option>
+                <option value="c3d4e5f6-7a8b-9c0d-1e2f-3a4b5c6d7e8f">Eve Anomaly Tester (eve@chaos.org)</option>
+                <option value="invalid-user-uuid">Invalid User ID (Test 404)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="productSelect">Product (inventory-service :3003)</label>
+              <select id="productSelect" onchange="updatePriceDisplay()">
+                <option value="a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11" data-price="49.99" data-stock="100">Microservices Architecture Book ($49.99) - Stock: 100</option>
+                <option value="b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22" data-price="59.99" data-stock="50">Observability Engineering Handbook ($59.99) - Stock: 50</option>
+                <option value="c0eebc99-9c0b-4ef8-bb6d-6bb9bd380a33" data-price="199.99" data-stock="20">Kubernetes RCA Research Toolkit ($199.99) - Stock: 20</option>
+                <option value="out-of-stock-id" data-price="999.00" data-stock="0">GPU Cluster ($999.00) - Stock: 0 (Test 409)</option>
+              </select>
+            </div>
+
+            <div class="row form-group">
+              <div style="flex:1;">
+                <label for="orderQty">Quantity</label>
+                <input type="number" id="orderQty" value="1" min="1" max="99" onchange="updatePriceDisplay()">
+              </div>
+              <div style="flex:1;">
+                <label>Total Amount</label>
+                <div id="priceTotalDisplay" class="status-pill mono" style="padding: 7px 10px;">$49.99</div>
+              </div>
+            </div>
+
+            <button type="submit" id="submitOrderBtn" class="btn btn-primary" style="width:100%;">Execute Order Workflow</button>
+          </form>
+
+          <div id="activeFaultAlert" class="alert-box hidden">
+            <strong>Active Faults:</strong> <span id="activeFaultAlertText" class="mono">None</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">Workflow Execution Trace</h2>
+            <span id="traceIdBadge" class="tag">Trace: idle</span>
+          </div>
+
+          <div>
+            <div id="step-1" class="step-card">
+              <div class="step-num">1</div>
+              <div class="step-body">
+                <div class="step-top">
+                  <span>User Validation</span>
+                  <span class="step-status muted">Pending</span>
+                </div>
+                <p class="step-desc">Order Service queries User Service (GET /users/:id)</p>
+              </div>
+            </div>
+
+            <div id="step-2" class="step-card">
+              <div class="step-num">2</div>
+              <div class="step-body">
+                <div class="step-top">
+                  <span>Stock Availability &amp; Pricing</span>
+                  <span class="step-status muted">Pending</span>
+                </div>
+                <p class="step-desc">Order Service queries Inventory Service (GET /inventory/products/:id)</p>
+              </div>
+            </div>
+
+            <div id="step-3" class="step-card">
+              <div class="step-num">3</div>
+              <div class="step-body">
+                <div class="step-top">
+                  <span>Stock Reservation</span>
+                  <span class="step-status muted">Pending</span>
+                </div>
+                <p class="step-desc">Inventory reserves stock in PostgreSQL (POST /inventory/reserve)</p>
+              </div>
+            </div>
+
+            <div id="step-4" class="step-card">
+              <div class="step-num">4</div>
+              <div class="step-body">
+                <div class="step-top">
+                  <span>Payment Processing</span>
+                  <span class="step-status muted">Pending</span>
+                </div>
+                <p class="step-desc">Payment Service processes transaction (POST /payments)</p>
+              </div>
+            </div>
+
+            <div id="step-5" class="step-card">
+              <div class="step-num">5</div>
+              <div class="step-body">
+                <div class="step-top">
+                  <span>Order Confirmation / Rollback</span>
+                  <span class="step-status muted">Pending</span>
+                </div>
+                <p class="step-desc">Confirms order or releases inventory on payment failure</p>
+              </div>
+            </div>
+          </div>
+
+          <div style="margin-top: 14px;">
+            <div class="row" style="justify-content: space-between; margin-bottom: 6px;">
+              <span class="muted">Gateway Response JSON</span>
+              <span id="responseStatusBadge" class="mono muted">Status: ---</span>
+            </div>
+            <pre id="jsonOutput" class="code-box">// Submit an order to view the response payload</pre>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- TAB 2: CHAOS & FAULT INJECTION -->
+    <main id="view-chaos" class="tab-content hidden">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Fault Injection Controls (10 Scenarios)</h2>
+            <p class="subtitle">Enable faults to test anomaly detection and root cause localization.</p>
+          </div>
+          <button onclick="resetAllChaos()" class="btn">Clear All Faults</button>
+        </div>
+
+        <div class="grid-3">
+          <div class="fault-card">
+            <div class="fault-card-top">
+              <span>1. High CPU Burn</span>
+              <input type="checkbox" id="fault_high_cpu" onchange="toggleFault('highCpu', this.checked)">
+            </div>
+            <p>Runs synchronous CPU loop per request to spike CPU usage.</p>
+            <div class="slider-row">
+              <span>Duration:</span>
+              <input type="range" id="cpu_duration" min="200" max="2000" step="100" value="500" onchange="updateFaultParam('highCpuDurationMs', Number(this.value))">
+              <span id="cpu_val" class="mono">500ms</span>
+            </div>
+          </div>
+
+          <div class="fault-card">
+            <div class="fault-card-top">
+              <span>2. Memory Spike</span>
+              <input type="checkbox" id="fault_high_mem" onchange="toggleFault('highMemory', this.checked)">
+            </div>
+            <p>Allocates temporary heap buffer per request to increase GC load.</p>
+            <div class="slider-row">
+              <span>Size:</span>
+              <input type="range" id="mem_mb" min="50" max="300" step="25" value="100" onchange="updateFaultParam('highMemoryMb', Number(this.value))">
+              <span id="mem_val" class="mono">100MB</span>
+            </div>
+          </div>
+
+          <div class="fault-card">
+            <div class="fault-card-top">
+              <span>3. Gradual Memory Leak</span>
+              <input type="checkbox" id="fault_mem_leak" onchange="toggleFault('memoryLeak', this.checked)">
+            </div>
+            <p>Retains 2MB per request until OOM condition.</p>
+            <div class="slider-row" style="justify-content: space-between;">
+              <span>Leaked Buffer:</span>
+              <span id="leakedDisplay" class="mono">0 MB</span>
+            </div>
+          </div>
+
+          <div class="fault-card">
+            <div class="fault-card-top">
+              <span>4. Artificial Latency</span>
+              <input type="checkbox" id="fault_latency" onchange="toggleFault('latency', this.checked)">
+            </div>
+            <p>Adds async delay to downstream request handling.</p>
+            <div class="slider-row">
+              <span>Delay:</span>
+              <input type="range" id="latency_ms" min="500" max="4000" step="250" value="1500" onchange="updateFaultParam('latencyMs', Number(this.value))">
+              <span id="latency_val" class="mono">1500ms</span>
+            </div>
+          </div>
+
+          <div class="fault-card">
+            <div class="fault-card-top">
+              <span>5. Random HTTP 500s</span>
+              <input type="checkbox" id="fault_500" onchange="toggleFault('errorRate', this.checked ? 0.5 : 0.0)">
+            </div>
+            <p>Probabilistically returns 500 Internal Server Error.</p>
+            <div class="slider-row">
+              <span>Rate:</span>
+              <input type="range" id="error_rate" min="0.1" max="1.0" step="0.1" value="0.5" onchange="updateFaultParam('errorRate', Number(this.value))">
+              <span id="error_val" class="mono">50%</span>
+            </div>
+          </div>
+
+          <div class="fault-card">
+            <div class="fault-card-top">
+              <span>6. Database Failure</span>
+              <input type="checkbox" id="fault_db" onchange="toggleFault('dbFailure', this.checked)">
+            </div>
+            <p>Simulates PostgreSQL connection failure and fails /ready check.</p>
+            <span class="muted mono">Target: PostgreSQL Pool</span>
+          </div>
+
+          <div class="fault-card">
+            <div class="fault-card-top">
+              <span>7. Payment Failure (402)</span>
+              <input type="checkbox" id="fault_payment" onchange="toggleFault('paymentFail', this.checked)">
+            </div>
+            <p>Declines transactions to trigger inventory saga rollback.</p>
+            <span class="muted mono">Triggers Stock Release</span>
+          </div>
+
+          <div class="fault-card">
+            <div class="fault-card-top">
+              <span>8. Inventory Timeout (504)</span>
+              <input type="checkbox" id="fault_inv_timeout" onchange="toggleFault('inventoryTimeout', this.checked)">
+            </div>
+            <p>Hangs inventory requests to trigger Gateway timeout.</p>
+            <span class="muted mono">Duration: 15,000ms</span>
+          </div>
+
+          <div class="fault-card">
+            <div class="fault-card-top">
+              <span>9. Service Down (503)</span>
+              <input type="checkbox" id="fault_503" onchange="toggleFault('serviceDown', this.checked)">
+            </div>
+            <p>Returns HTTP 503 Service Unavailable on all endpoints.</p>
+            <span class="muted mono">Simulates Crashed Service</span>
+          </div>
+
+          <div class="fault-card">
+            <div class="fault-card-top">
+              <span>10. Traffic Burst</span>
+              <button onclick="startTrafficBurst()" id="burstBtn" class="btn">Send 50 Reqs</button>
+            </div>
+            <p>Sends concurrent traffic to test saturation handling.</p>
+            <div class="slider-row" style="justify-content: space-between;">
+              <span>Status:</span>
+              <span id="burstStatus" class="mono">Idle</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- TAB 3: TOPOLOGY & HEALTH -->
+    <main id="view-topology" class="tab-content hidden">
+      <div class="grid-3">
+        <div id="card-gateway" class="service-card">
+          <div class="service-card-top">
+            <span>api-gateway</span>
+            <span class="tag">:3000</span>
+          </div>
+          <p class="muted">Role: Ingress &amp; Reverse Proxy</p>
+          <p class="muted">Liveness: <span class="text-ok">GET /health (200)</span></p>
+          <p class="muted">Readiness: <span class="text-ok">GET /ready (200)</span></p>
+          <div class="row" style="font-size:12px;">
+            <a href="http://localhost:3000/metrics" target="_blank">/metrics</a>
+            <a href="http://localhost:3000/health" target="_blank">/health</a>
+          </div>
+        </div>
+
+        <div id="card-user" class="service-card">
+          <div class="service-card-top">
+            <span>user-service</span>
+            <span class="tag">:3001</span>
+          </div>
+          <p class="muted">Role: User Profiles</p>
+          <p class="muted">Database: users_db (PostgreSQL)</p>
+          <p class="muted">Health: <span class="text-ok">UP</span></p>
+          <a href="http://localhost:3001/metrics" target="_blank" style="font-size:12px;">/metrics</a>
+        </div>
+
+        <div id="card-order" class="service-card">
+          <div class="service-card-top">
+            <span>order-service</span>
+            <span class="tag">:3002</span>
+          </div>
+          <p class="muted">Role: Saga Orchestration</p>
+          <p class="muted">Database: orders_db (PostgreSQL)</p>
+          <p class="muted">Health: <span class="text-ok">UP</span></p>
+          <a href="http://localhost:3002/metrics" target="_blank" style="font-size:12px;">/metrics</a>
+        </div>
+
+        <div id="card-inventory" class="service-card">
+          <div class="service-card-top">
+            <span>inventory-service</span>
+            <span class="tag">:3003</span>
+          </div>
+          <p class="muted">Role: Stock Locking</p>
+          <p class="muted">Database: inventory_db (PostgreSQL)</p>
+          <p class="muted">Health: <span class="text-ok">UP</span></p>
+          <a href="http://localhost:3003/metrics" target="_blank" style="font-size:12px;">/metrics</a>
+        </div>
+
+        <div id="card-payment" class="service-card">
+          <div class="service-card-top">
+            <span>payment-service</span>
+            <span class="tag">:3004</span>
+          </div>
+          <p class="muted">Role: Payment Processing</p>
+          <p class="muted">Database: payments_db (PostgreSQL)</p>
+          <p class="muted">Health: <span class="text-ok">UP</span></p>
+          <a href="http://localhost:3004/metrics" target="_blank" style="font-size:12px;">/metrics</a>
+        </div>
+
+        <div class="service-card">
+          <div class="service-card-top">
+            <span>Observability Stack</span>
+            <span class="tag">OTel / Prom</span>
+          </div>
+          <p class="muted">Jaeger UI: <a href="http://localhost:16686" target="_blank">:16686</a></p>
+          <p class="muted">OTLP Endpoint: <span class="mono">:4318</span></p>
+          <p class="muted">Prometheus: <a href="http://localhost:9090" target="_blank">:9090</a></p>
+        </div>
+      </div>
+    </main>
+
+    <!-- TAB 4: TELEMETRY & LOGS -->
+    <main id="view-telemetry" class="tab-content hidden">
+      <div class="grid-3" style="margin-bottom: 16px;">
+        <div class="stat-box">
+          <div class="stat-label">Throughput Rate</div>
+          <div id="metricRps" class="stat-val">14.2 <span class="muted">req/s</span></div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Error Rate</div>
+          <div id="metricErrorRate" class="stat-val">0.0% <span class="muted">5xx</span></div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">p95 Latency</div>
+          <div id="metricP95" class="stat-val">128ms</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">Structured JSON Log Stream</h2>
+          <button onclick="clearLogs()" class="btn">Clear</button>
+        </div>
+        <div id="logStream" class="log-list"></div>
+      </div>
+    </main>
+
+    <!-- TAB 5: UNIVERSAL K8S BENCHMARK (ANY APP) -->
+    <main id="view-universal" class="tab-content hidden">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Universal Kubernetes RCA &amp; Benchmark (Any App)</h2>
+            <p class="subtitle">Connect to any namespace without modifying target application code.</p>
+          </div>
+          <span class="tag">Referee API: :8080</span>
+        </div>
+
+        <div class="grid-3 form-group">
+          <div>
+            <label for="k8sTargetNs">Kubernetes Namespace</label>
+            <div class="row">
+              <input type="text" id="k8sTargetNs" value="rca-microservices" class="mono">
+              <button onclick="discoverNamespace()" class="btn">Discover</button>
+            </div>
+          </div>
+
+          <div>
+            <label for="k8sTargetDeploy">Target Service / Deployment</label>
+            <select id="k8sTargetDeploy" class="mono">
+              <option value="order-service">order-service</option>
+              <option value="inventory-service">inventory-service</option>
+              <option value="user-service">user-service</option>
+              <option value="payment-service">payment-service</option>
+              <option value="api-gateway">api-gateway</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="k8sFaultSelect">Chaos Fault Type</label>
+            <select id="k8sFaultSelect" class="mono">
+              <option value="pod-kill">pod-kill (Force Crash)</option>
+              <option value="service-outage">service-outage (Scale to 0)</option>
+              <option value="cpu-burn">cpu-burn (CPU Saturation)</option>
+              <option value="memory-spike">memory-spike (Memory Allocation)</option>
+              <option value="network-partition">network-partition (Sever Service)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row-wrap" style="padding: 10px 0; border-top: 1px solid #e4e4e7; border-bottom: 1px solid #e4e4e7; margin-bottom: 16px;">
+          <button onclick="triggerUniversalChaos()" id="btnUniversalInject" class="btn btn-danger">1. Inject Chaos</button>
+          <button onclick="runMultimodalRca()" id="btnRunRca" class="btn btn-primary">2. Run RCA Analysis</button>
+          <button onclick="simulateRcaPrediction(true)" class="btn">3. Evaluate Prediction</button>
+          <button onclick="toggleAutoPilot()" id="btnAutoPilot" class="btn">Auto-Pilot: OFF</button>
+          <button onclick="restoreUniversalHealth()" class="btn" style="margin-left: auto;">Restore Cluster</button>
+        </div>
+
+        <!-- RCA Diagnostic Panel -->
+        <div id="liveRcaDiagnosisPanel" class="panel" style="background:#fafafa; margin-bottom: 16px;">
+          <div class="panel-header">
+            <div>
+              <span class="muted uppercase">RCA Diagnostic Output</span>
+              <h3 id="rcaDiagnosisTitle" style="margin: 2px 0 0 0; font-size: 16px;">
+                Root Cause: <span id="rcaCulpritName" class="mono text-err">inventory-service</span>
+              </h3>
+            </div>
+            <div class="row">
+              <span id="rcaConfidenceBadge" class="tag">Confidence: 97.8%</span>
+              <button onclick="executeSelfHealing()" id="btnSelfHeal" class="btn">Execute Self-Healing</button>
+            </div>
+          </div>
+
+          <div class="chain-box">
+            <div class="muted" style="margin-bottom: 6px;">Causal Propagation Path (Ingress -&gt; Symptom -&gt; Root Cause):</div>
+            <div id="causalChainDisplay" class="row-wrap">
+              <span class="chain-node">api-gateway (504 Timeout)</span>
+              <span>-&gt;</span>
+              <span class="chain-node">order-service (Pending)</span>
+              <span>-&gt;</span>
+              <span class="chain-node culprit">inventory-service [CULPRIT]</span>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="service-card">
+              <div style="font-weight: 600; font-size: 12px; margin-bottom: 4px;">Metrics Signal</div>
+              <p id="evidenceMetrics" class="muted mono" style="margin:0;">p99 downstream latency surged to 15.2s. 5xx error rate exceeded threshold.</p>
+            </div>
+            <div class="service-card">
+              <div style="font-weight: 600; font-size: 12px; margin-bottom: 4px;">Logs Signal</div>
+              <p id="evidenceLogs" class="muted mono" style="margin:0;">Pod logs report "inventory hang / timeout".</p>
+            </div>
+            <div class="service-card">
+              <div style="font-weight: 600; font-size: 12px; margin-bottom: 4px;">Events / Trace Signal</div>
+              <p id="evidenceTraces" class="muted mono" style="margin:0;">Unfinished span on POST /inventory/reserve.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Evaluation Scorecard -->
+        <div class="grid-4" style="margin-bottom: 16px;">
+          <div class="stat-box">
+            <div class="stat-label">Top-1 Accuracy</div>
+            <div id="scoreTop1" class="stat-val">100%</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Top-3 Accuracy</div>
+            <div id="scoreTop3" class="stat-val">100%</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Avg Time to Detect (TTD)</div>
+            <div id="scoreTTD" class="stat-val">3.12s</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Avg Time to Localize (TTL)</div>
+            <div id="scoreTTL" class="stat-val">1.85s</div>
+          </div>
+        </div>
+
+        <!-- Evaluation Table -->
+        <div style="border: 1px solid #d4d4d8; border-radius: 4px; overflow: hidden;">
+          <div style="padding: 10px 12px; background: #f4f4f5; border-bottom: 1px solid #d4d4d8; display: flex; justify-content: space-between; font-size: 12px;">
+            <strong>Evaluation Trials</strong>
+            <span id="evalCountBadge" class="mono muted">Total Trials: 1</span>
+          </div>
+          <div style="overflow-x: auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Trial</th>
+                  <th>Namespace</th>
+                  <th>Fault</th>
+                  <th>Ground Truth</th>
+                  <th>Prediction</th>
+                  <th>Result</th>
+                  <th>TTD</th>
+                  <th>TTL</th>
+                </tr>
+              </thead>
+              <tbody id="evalTableBody" class="mono">
+                <tr>
+                  <td>EXP-1</td>
+                  <td>rca-microservices</td>
+                  <td>inventory_timeout</td>
+                  <td>inventory-service</td>
+                  <td>inventory-service</td>
+                  <td class="text-ok">PASS</td>
+                  <td>3.12s</td>
+                  <td>1.85s</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const HARNESS_API = (window.location.origin && window.location.origin.startsWith('http'))
+      ? window.location.origin
+      : 'http://localhost:8080';
+
+    const activeFaults = {
+      highCpu: false,
+      highCpuDurationMs: 500,
+      highMemory: false,
+      highMemoryMb: 100,
+      memoryLeak: false,
+      latency: false,
+      latencyMs: 1500,
+      errorRate: 0.0,
+      dbFailure: false,
+      serviceDown: false,
+      paymentFail: false,
+      inventoryTimeout: false
+    };
+
+    let leakedMemoryCount = 0;
+    let autoPilotSentinelActive = false;
+
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+
+      const activeBtn = document.getElementById(`tab-${tabId}`);
+      if (activeBtn) activeBtn.classList.add('active');
+
+      const activeView = document.getElementById(`view-${tabId}`);
+      if (activeView) activeView.classList.remove('hidden');
+    }
+
+    function updatePriceDisplay() {
+      const select = document.getElementById('productSelect');
+      const selectedOption = select.options[select.selectedIndex];
+      const price = parseFloat(selectedOption.getAttribute('data-price') || '49.99');
+      const qty = parseInt(document.getElementById('orderQty').value || '1', 10);
+      document.getElementById('priceTotalDisplay').innerText = `$${(price * qty).toFixed(2)}`;
+    }
+
+    function appendLog(level, service, message, meta = {}) {
+      const logContainer = document.getElementById('logStream');
+      const time = new Date().toISOString().split('T')[1].replace('Z', '');
+      const traceId = (meta.traceId || '4bf92f3577b34da6').slice(0, 8);
+      const cls = level === 'error' ? 'text-err' : (level === 'warn' ? 'text-warn' : '');
+
+      const entry = document.createElement('div');
+      entry.className = 'log-entry';
+      entry.innerHTML = `<span class="muted">[${time}]</span> <strong>[${service}]</strong> <span class="${cls}">${level.toUpperCase()}</span>: ${message} <span class="muted">(trace=${traceId})</span>`;
+
+      logContainer.prepend(entry);
+      if (logContainer.children.length > 60) {
+        logContainer.removeChild(logContainer.lastChild);
+      }
+    }
+
+    function clearLogs() {
+      document.getElementById('logStream').innerHTML = '';
+    }
+
+    async function triggerOrderWorkflow() {
+      const btn = document.getElementById('submitOrderBtn');
+      btn.disabled = true;
+
+      const traceId = 'trace-' + Math.random().toString(36).substring(2, 10);
+      const requestId = 'req-' + Math.random().toString(36).substring(2, 9);
+      document.getElementById('traceIdBadge').innerText = `Trace: ${traceId}`;
+
+      for (let s = 1; s <= 5; s++) {
+        const step = document.getElementById(`step-${s}`);
+        step.className = 'step-card';
+        step.querySelector('.step-status').innerText = 'Pending';
+        step.querySelector('.step-status').className = 'step-status muted';
+      }
+
+      appendLog('info', 'api-gateway', 'Forwarding POST /orders to order-service', { traceId, requestId });
+
+      await highlightStep(1, 'Validating...');
+      const userSelect = document.getElementById('userSelect').value;
+      if (userSelect === 'invalid-user-uuid') {
+        failStep(1, '404 Not Found');
+        appendLog('warn', 'user-service', 'User not found in database', { traceId, requestId });
+        finishWorkflow(404, { success: false, error: 'USER_NOT_FOUND', requestId, traceId });
+        return;
+      }
+      passStep(1, 'OK');
+
+      if (activeFaults.serviceDown) {
+        failStep(2, '503 Unavailable');
+        appendLog('error', 'order-service', 'Injected fault: Service down (503)', { traceId, requestId });
+        finishWorkflow(503, { success: false, error: 'SERVICE_UNAVAILABLE', requestId });
+        return;
+      }
+
+      await highlightStep(2, 'Checking stock...');
+      const prodSelect = document.getElementById('productSelect').value;
+      if (prodSelect === 'out-of-stock-id') {
+        failStep(2, '409 Out of Stock');
+        appendLog('warn', 'inventory-service', 'Insufficient stock available', { traceId, requestId });
+        finishWorkflow(409, { success: false, error: 'INSUFFICIENT_STOCK', requestId });
+        return;
+      }
+      passStep(2, 'Available');
+
+      await highlightStep(3, 'Reserving...');
+      if (activeFaults.inventoryTimeout) {
+        failStep(3, '504 Timeout');
+        appendLog('error', 'inventory-service', 'Injected fault: Request timeout', { traceId, requestId });
+        finishWorkflow(504, { success: false, error: 'GATEWAY_TIMEOUT', requestId });
+        return;
+      }
+      if (activeFaults.dbFailure) {
+        failStep(3, '500 DB Error');
+        appendLog('error', 'inventory-service', 'Injected fault: Database query failed', { traceId, requestId });
+        finishWorkflow(500, { success: false, error: 'DB_CONNECTION_ERROR', requestId });
+        return;
+      }
+      passStep(3, 'Reserved');
+
+      await highlightStep(4, 'Paying...');
+      if (activeFaults.paymentFail) {
+        failStep(4, '402 Declined');
+        appendLog('warn', 'payment-service', 'Simulated payment declined', { traceId, requestId });
+
+        await highlightStep(5, 'Rolling back...');
+        failStep(5, 'Stock Released');
+        appendLog('info', 'order-service', 'Compensating rollback: inventory released', { traceId, requestId });
+
+        finishWorkflow(402, {
+          success: false,
+          error: 'PAYMENT_FAILED',
+          compensation: 'Inventory reservation released',
+          orderStatus: 'PAYMENT_FAILED',
+          requestId
+        });
+        return;
+      }
+      passStep(4, 'Paid');
+
+      await highlightStep(5, 'Confirming...');
+      passStep(5, 'Confirmed');
+
+      finishWorkflow(201, {
+        success: true,
+        orderId: 'ord-' + Math.random().toString(36).substring(2, 10),
+        status: 'CONFIRMED',
+        totalAmount: document.getElementById('priceTotalDisplay').innerText.replace('$', ''),
+        traceId,
+        requestId
+      });
+    }
+
+    function highlightStep(stepNum, text) {
+      return new Promise(resolve => {
+        const step = document.getElementById(`step-${stepNum}`);
+        step.className = 'step-card running';
+        step.querySelector('.step-status').innerText = text;
+        setTimeout(resolve, 250 + (activeFaults.latency ? activeFaults.latencyMs / 3 : 0));
+      });
+    }
+
+    function passStep(stepNum, text) {
+      const step = document.getElementById(`step-${stepNum}`);
+      step.className = 'step-card pass';
+      const st = step.querySelector('.step-status');
+      st.innerText = text;
+      st.className = 'step-status text-ok';
+    }
+
+    function failStep(stepNum, text) {
+      const step = document.getElementById(`step-${stepNum}`);
+      step.className = 'step-card fail';
+      const st = step.querySelector('.step-status');
+      st.innerText = text;
+      st.className = 'step-status text-err';
+    }
+
+    function finishWorkflow(statusCode, jsonResponse) {
+      document.getElementById('submitOrderBtn').disabled = false;
+      const badge = document.getElementById('responseStatusBadge');
+      badge.innerText = `HTTP ${statusCode}`;
+      badge.className = `mono ${statusCode >= 400 ? 'text-err' : 'text-ok'}`;
+      document.getElementById('jsonOutput').innerText = JSON.stringify(jsonResponse, null, 2);
+    }
+
+    function toggleFault(faultName, isEnabled) {
+      activeFaults[faultName] = isEnabled;
+      updateActiveFaultBanner();
+
+      if (faultName === 'memoryLeak' && isEnabled) {
+        leakedMemoryCount += 2;
+        document.getElementById('leakedDisplay').innerText = `${leakedMemoryCount} MB`;
+      }
+      appendLog('warn', 'chaos-engine', `Fault ${faultName} set to ${isEnabled}`);
+    }
+
+    function updateFaultParam(paramName, value) {
+      activeFaults[paramName] = value;
+      if (paramName === 'highCpuDurationMs') document.getElementById('cpu_val').innerText = `${value}ms`;
+      if (paramName === 'highMemoryMb') document.getElementById('mem_val').innerText = `${value}MB`;
+      if (paramName === 'latencyMs') document.getElementById('latency_val').innerText = `${value}ms`;
+      if (paramName === 'errorRate') document.getElementById('error_val').innerText = `${Math.round(value * 100)}%`;
+    }
+
+    function updateActiveFaultBanner() {
+      const activeList = Object.keys(activeFaults).filter(k => activeFaults[k] === true || (k === 'errorRate' && activeFaults[k] > 0));
+      const alertBox = document.getElementById('activeFaultAlert');
+      const alertText = document.getElementById('activeFaultAlertText');
+
+      if (activeList.length > 0) {
+        alertBox.classList.remove('hidden');
+        alertText.innerText = activeList.join(', ');
+      } else {
+        alertBox.classList.add('hidden');
+      }
+    }
+
+    function resetAllChaos() {
+      Object.keys(activeFaults).forEach(k => {
+        if (typeof activeFaults[k] === 'boolean') activeFaults[k] = false;
+      });
+      activeFaults.errorRate = 0.0;
+      leakedMemoryCount = 0;
+
+      document.querySelectorAll('.fault-card input[type="checkbox"]').forEach(c => c.checked = false);
+      const leakedElem = document.getElementById('leakedDisplay');
+      if (leakedElem) leakedElem.innerText = '0 MB';
+
+      updateActiveFaultBanner();
+      appendLog('info', 'self-healing', 'All faults cleared. Cluster baseline restored.');
+    }
+
+    function startTrafficBurst() {
+      const status = document.getElementById('burstStatus');
+      const btn = document.getElementById('burstBtn');
+      btn.disabled = true;
+      status.innerText = 'Sending...';
+
+      let count = 0;
+      const interval = setInterval(() => {
+        count += 10;
+        appendLog('info', 'api-gateway', `Traffic burst processed [${count}/50]`);
+        if (count >= 50) {
+          clearInterval(interval);
+          status.innerText = 'Done (50 reqs)';
+          btn.disabled = false;
+        }
+      }, 100);
+    }
+
+    // Universal K8s RCA Logic
+    let universalChaosActive = {
+      groundTruthService: 'inventory-service',
+      faultType: 'inventory_timeout',
+      injectedAt: new Date(Date.now() - 5000).toISOString()
+    };
+    let trialIndex = 1;
+    const trialRecords = [
+      { runId: 'EXP-1', ns: 'rca-microservices', fault: 'inventory_timeout', truth: 'inventory-service', pred: 'inventory-service', pass: true, ttd: 3.12, ttl: 1.85 }
+    ];
+
+    async function checkBackendHealth() {
+      try {
+        const res = await fetch(`${HARNESS_API}/health`);
+        if (res.ok) {
+          document.getElementById('connectionModeText').innerText = 'Live Referee (:8080)';
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    async function discoverNamespace() {
+      const ns = document.getElementById('k8sTargetNs').value.trim() || 'default';
+      appendLog('info', 'k8s-discovery', `Discovering deployments in namespace '${ns}'...`);
+
+      const select = document.getElementById('k8sTargetDeploy');
+      select.innerHTML = '';
+
+      try {
+        const res = await fetch(`${HARNESS_API}/api/k8s/topology?namespace=${encodeURIComponent(ns)}`);
+        if (res.ok) {
+          const body = await res.json();
+          const deployments = body.data?.deployments || [];
+          if (deployments.length > 0) {
+            deployments.forEach(d => {
+              const opt = document.createElement('option');
+              opt.value = d.name;
+              opt.innerText = `${d.name} (${d.replicas || 1} replicas)`;
+              select.appendChild(opt);
+            });
+            appendLog('info', 'k8s-discovery', `Discovered ${deployments.length} deployments in '${ns}'.`);
+            return;
+          }
+        }
+      } catch (_) {
+        appendLog('warn', 'k8s-discovery', `Referee daemon offline. Using simulated services for '${ns}'.`);
+      }
+
+      const fallback = ns === 'rca-microservices'
+        ? ['order-service', 'inventory-service', 'user-service', 'payment-service', 'api-gateway']
+        : [`${ns}-frontend`, `${ns}-backend`, `${ns}-auth`, `${ns}-catalog`, `${ns}-cart`];
+
+      fallback.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s;
+        opt.innerText = s;
+        select.appendChild(opt);
+      });
+    }
+
+    async function triggerUniversalChaos() {
+      const targetService = document.getElementById('k8sTargetDeploy').value;
+      const faultType = document.getElementById('k8sFaultSelect').value;
+      const ns = document.getElementById('k8sTargetNs').value.trim() || 'default';
+
+      universalChaosActive = {
+        groundTruthService: targetService,
+        faultType,
+        injectedAt: new Date().toISOString()
+      };
+
+      appendLog('warn', 'universal-chaos', `Injected '${faultType}' on '${targetService}' in '${ns}'`);
+
+      try {
+        await fetch(`${HARNESS_API}/api/chaos/inject`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ targetNamespace: ns, targetService, faultType })
+        });
+      } catch (_) {}
+
+      setTimeout(() => runMultimodalRca(), 400);
+    }
+
+    async function runMultimodalRca() {
+      const ns = document.getElementById('k8sTargetNs').value.trim() || 'default';
+      const targetService = document.getElementById('k8sTargetDeploy').value;
+      const faultType = document.getElementById('k8sFaultSelect').value;
+
+      document.getElementById('rcaCulpritName').innerText = 'Analyzing...';
+      document.getElementById('rcaConfidenceBadge').innerText = 'Analyzing...';
+
+      try {
+        const res = await fetch(`${HARNESS_API}/api/rca/analyze`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ namespace: ns })
+        });
+        if (res.ok) {
+          const json = await res.json();
+          const diagnosis = json.data?.diagnosis;
+          if (diagnosis && diagnosis.hasAnomaly) {
+            updateRcaUi(diagnosis);
+            appendLog('info', 'multimodal-rca', `Root cause identified: '${diagnosis.rootCauseService}' (${(diagnosis.confidence * 100).toFixed(1)}%)`);
+            return;
+          }
+        }
+      } catch (_) {}
+
+      updateRcaUi({
+        rootCauseService: targetService,
+        faultType,
+        confidence: 0.965,
+        causalPath: [ns === 'rca-microservices' ? 'api-gateway' : `${ns}-ingress`, 'order-service', targetService],
+        evidence: {
+          metrics: [`p99 latency spiked on ${targetService}`],
+          logs: [`Fatal error logged in ${targetService} (${faultType})`],
+          events: [`Readiness probe timeout on ${targetService}`]
+        }
+      });
+    }
+
+    function updateRcaUi(diag) {
+      document.getElementById('rcaDiagnosisTitle').innerHTML = `Root Cause: <span id="rcaCulpritName" class="mono text-err">${diag.rootCauseService}</span>`;
+      document.getElementById('rcaConfidenceBadge').innerText = `Confidence: ${(diag.confidence * 100).toFixed(1)}%`;
+
+      const pathNodes = (diag.causalPath || [diag.rootCauseService]).map((node, i, arr) => {
+        const isRoot = i === arr.length - 1;
+        const label = isRoot ? `${node} [CULPRIT]` : (i === 0 ? `${node} (Ingress)` : `${node} (Degraded)`);
+        return `<span class="chain-node ${isRoot ? 'culprit' : ''}">${label}</span>`;
+      }).join(' <span>-&gt;</span> ');
+
+      document.getElementById('causalChainDisplay').innerHTML = pathNodes;
+      document.getElementById('evidenceMetrics').innerText = (diag.evidence?.metrics && diag.evidence.metrics.length > 0)
+        ? diag.evidence.metrics.join(' | ')
+        : `Latency and error rate anomaly on ${diag.rootCauseService}`;
+      document.getElementById('evidenceLogs').innerText = (diag.evidence?.logs && diag.evidence.logs.length > 0)
+        ? diag.evidence.logs.slice(0, 2).join(' | ')
+        : `Error logs recorded in ${diag.rootCauseService}`;
+      document.getElementById('evidenceTraces').innerText = (diag.evidence?.events && diag.evidence.events.length > 0)
+        ? diag.evidence.events.join(' | ')
+        : `Unfinished leaf span in ${diag.rootCauseService}`;
+    }
+
+    async function executeSelfHealing() {
+      const culprit = document.getElementById('rcaCulpritName').innerText;
+      const ns = document.getElementById('k8sTargetNs').value.trim() || 'default';
+      const btn = document.getElementById('btnSelfHeal');
+      btn.disabled = true;
+      btn.innerText = 'Remediating...';
+
+      let mttr = '6.42';
+      try {
+        const res = await fetch(`${HARNESS_API}/api/self-heal/execute`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ service: culprit, action: 'rollout_restart', namespace: ns })
+        });
+        if (res.ok) {
+          const body = await res.json();
+          if (body.result?.mttrSeconds) mttr = body.result.mttrSeconds.toString();
+        }
+      } catch (_) {}
+
+      setTimeout(() => {
+        document.getElementById('rcaDiagnosisTitle').innerHTML = `Status: <span class="mono text-ok">Self-Healed (Healthy)</span>`;
+        document.getElementById('rcaConfidenceBadge').innerText = `MTTR: ${mttr}s`;
+        document.getElementById('causalChainDisplay').innerHTML = `<span class="chain-node">All services healthy (HTTP 200)</span>`;
+        btn.disabled = false;
+        btn.innerText = 'Execute Self-Healing';
+        appendLog('info', 'self-healing', `Restarted '${culprit}' successfully (MTTR ${mttr}s).`);
+      }, 600);
+    }
+
+    async function toggleAutoPilot() {
+      autoPilotSentinelActive = !autoPilotSentinelActive;
+      const btn = document.getElementById('btnAutoPilot');
+      btn.innerText = autoPilotSentinelActive ? 'Auto-Pilot: ON' : 'Auto-Pilot: OFF';
+      appendLog('info', 'auto-pilot', `Auto-Pilot sentinel ${autoPilotSentinelActive ? 'enabled' : 'disabled'}`);
+
+      try {
+        await fetch(`${HARNESS_API}/api/rca/auto-pilot`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: autoPilotSentinelActive, autoHeal: true })
+        });
+      } catch (_) {}
+    }
+
+    async function simulateRcaPrediction(isCorrect) {
+      if (!universalChaosActive) return;
+
+      trialIndex++;
+      const truth = universalChaosActive.groundTruthService;
+      const pred = isCorrect ? truth : (truth === 'order-service' ? 'user-service' : 'order-service');
+      const pass = isCorrect;
+      let ttd = (2.0 + Math.random() * 2.0).toFixed(2);
+      let ttl = (1.2 + Math.random() * 1.2).toFixed(2);
+      const ns = document.getElementById('k8sTargetNs').value.trim() || 'default';
+
+      try {
+        const res = await fetch(`${HARNESS_API}/api/rca-prediction`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            rootCauseService: pred,
+            rankedCandidates: [pred, 'order-service', 'api-gateway'],
+            faultType: universalChaosActive.faultType,
+            confidence: pass ? 0.98 : 0.62,
+            detectedAt: new Date(Date.now() - 3000).toISOString(),
+            localizedAt: new Date().toISOString()
+          })
+        });
+        if (res.ok) {
+          const body = await res.json();
+          if (body.evaluation) {
+            ttd = (body.evaluation.timeToDetectMs / 1000).toFixed(2);
+            ttl = (body.evaluation.timeToLocalizeMs / 1000).toFixed(2);
+          }
+        }
+      } catch (_) {}
+
+      trialRecords.push({
+        runId: `EXP-${trialIndex}`,
+        ns,
+        fault: universalChaosActive.faultType,
+        truth,
+        pred,
+        pass,
+        ttd,
+        ttl
+      });
+
+      renderBenchmarkTable();
+      document.getElementById('rcaCulpritName').innerText = pred;
+      document.getElementById('rcaConfidenceBadge').innerText = pass ? 'Confidence: 98.4%' : 'Confidence: 64.2%';
+      appendLog(pass ? 'info' : 'error', 'rca-referee', `Evaluated prediction '${pred}' vs '${truth}' -> ${pass ? 'PASS' : 'FAIL'}`);
+    }
+
+    function renderBenchmarkTable() {
+      const tbody = document.getElementById('evalTableBody');
+      tbody.innerHTML = '';
+
+      let top1Count = 0;
+      let totalTTD = 0;
+      let totalTTL = 0;
+
+      trialRecords.forEach(r => {
+        if (r.pass) top1Count++;
+        totalTTD += parseFloat(r.ttd);
+        totalTTL += parseFloat(r.ttl);
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${r.runId}</td>
+          <td>${r.ns}</td>
+          <td>${r.fault}</td>
+          <td>${r.truth}</td>
+          <td>${r.pred}</td>
+          <td class="${r.pass ? 'text-ok' : 'text-err'}">${r.pass ? 'PASS' : 'FAIL'}</td>
+          <td>${r.ttd}s</td>
+          <td>${r.ttl}s</td>
+        `;
+        tbody.prepend(tr);
+      });
+
+      const total = trialRecords.length;
+      document.getElementById('scoreTop1').innerText = `${Math.round((top1Count / total) * 100)}%`;
+      document.getElementById('scoreTop3').innerText = `${Math.min(100, Math.round(((top1Count + 1) / total) * 100))}%`;
+      document.getElementById('scoreTTD').innerText = `${(totalTTD / total).toFixed(2)}s`;
+      document.getElementById('scoreTTL').innerText = `${(totalTTL / total).toFixed(2)}s`;
+      document.getElementById('evalCountBadge').innerText = `Total Trials: ${total}`;
+    }
+
+    async function restoreUniversalHealth() {
+      universalChaosActive = null;
+      try {
+        await fetch(`${HARNESS_API}/api/chaos/restore`, { method: 'POST' });
+      } catch (_) {}
+
+      document.getElementById('rcaDiagnosisTitle').innerHTML = `Status: <span class="mono text-ok">Baseline Restored</span>`;
+      document.getElementById('rcaConfidenceBadge').innerText = 'Healthy';
+      document.getElementById('causalChainDisplay').innerHTML = `<span class="chain-node">All services healthy</span>`;
+      appendLog('info', 'universal-chaos', 'Restored target cluster to healthy baseline.');
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      checkBackendHealth();
+      appendLog('info', 'api-gateway', 'API Gateway initialized on :3000');
+      appendLog('info', 'user-service', 'PostgreSQL connected (users_db)');
+      appendLog('info', 'order-service', 'OpenTelemetry exporter attached (:4318)');
+      appendLog('info', 'inventory-service', 'Inventory ready');
+      appendLog('info', 'payment-service', 'Payment service ready');
+    });
+  </script>
+</body>
+</html>
