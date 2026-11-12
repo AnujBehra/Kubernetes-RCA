@@ -2,6 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const MultimodalRcaEngine = require('../harness/lib/rcaEngine');
 const {
   LocalClusterManager,
@@ -198,4 +201,13 @@ test('EvaluatorServer exposes all /api/demo/* endpoints alongside Universal RCA 
   ]) {
     assert.ok(routes.includes(expected), `Expected route ${expected} to be registered`);
   }
+});
+
+test('Dashboard UI inline script parses cleanly with valid JavaScript syntax', () => {
+  const html = fs.readFileSync(path.resolve(__dirname, '../harness/public/index.html'), 'utf8');
+  const match = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(match, 'Expected <script> block in index.html');
+  assert.doesNotThrow(() => {
+    new vm.Script(match[1], { filename: 'harness/public/index.html' });
+  });
 });

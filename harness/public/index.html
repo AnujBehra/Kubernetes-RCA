@@ -1724,23 +1724,6 @@
       appendLog(pass ? 'info' : 'error', 'rca-referee', `Evaluated prediction '${pred}' vs '${truth}' -> ${pass ? 'PASS' : 'FAIL'}`);
     }
 
-      trialRecords.push({
-        runId: `EXP-${trialIndex}`,
-        ns,
-        fault: universalChaosActive.faultType,
-        truth,
-        pred,
-        pass,
-        ttd,
-        ttl
-      });
-
-      renderBenchmarkTable();
-      document.getElementById('rcaCulpritName').innerText = pred;
-      document.getElementById('rcaConfidenceBadge').innerText = pass ? 'Confidence: 98.4%' : 'Confidence: 64.2%';
-      appendLog(pass ? 'info' : 'error', 'rca-referee', `Evaluated prediction '${pred}' vs '${truth}' -> ${pass ? 'PASS' : 'FAIL'}`);
-    }
-
     function renderBenchmarkTable() {
       const tbody = document.getElementById('evalTableBody');
       tbody.innerHTML = '';
