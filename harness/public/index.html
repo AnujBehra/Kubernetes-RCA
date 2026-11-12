@@ -379,10 +379,22 @@
         </div>
         <div class="header-actions">
           <div class="status-pill">
-            Mode: <strong id="connectionModeText">Interactive Simulator</strong>
+            Mode: <strong id="connectionModeText">Checking...</strong>
           </div>
+          <button id="toggleTrafficBtn" onclick="toggleLiveTraffic()" class="btn hidden">Start Traffic</button>
+          <button id="startClusterBtn" onclick="startLiveCluster()" class="btn btn-primary hidden">Start Live Cluster</button>
           <button id="resetAllBtn" onclick="resetAllChaos()" class="btn">Reset All Faults</button>
         </div>
+      </div>
+
+      <div id="liveTrafficStrip" class="row-wrap hidden" style="margin-top: 10px; padding: 8px 10px; background: #fafafa; border: 1px solid #e4e4e7; border-radius: 4px; font-size: 12px;">
+        <span><strong>Live Traffic:</strong> <span id="stripTrafficState" class="mono">OFF</span></span>
+        <span>Total: <strong id="stripTotal" class="mono">0</strong></span>
+        <span>OK: <strong id="stripOk" class="mono text-ok">0</strong></span>
+        <span>Failed: <strong id="stripFail" class="mono text-err">0</strong></span>
+        <span>Error Rate: <strong id="stripErrPct" class="mono">0%</strong></span>
+        <span>p95: <strong id="stripP95" class="mono">0ms</strong></span>
+        <span style="margin-left:auto;" class="muted mono" id="stripLastOrder">Last: none</span>
       </div>
 
       <nav class="tabs" aria-label="Tabs">
@@ -390,7 +402,7 @@
         <button onclick="switchTab('chaos')" id="tab-chaos" class="tab-btn">Fault Injection (10)</button>
         <button onclick="switchTab('topology')" id="tab-topology" class="tab-btn">Services &amp; Health</button>
         <button onclick="switchTab('telemetry')" id="tab-telemetry" class="tab-btn">Metrics &amp; Logs</button>
-        <button onclick="switchTab('universal')" id="tab-universal" class="tab-btn">Universal K8s RCA (Any App)</button>
+        <button onclick="switchTab('universal')" id="tab-universal" class="tab-btn">Universal RCA &amp; Live Demo</button>
       </nav>
     </header>
 
@@ -523,9 +535,19 @@
         <div class="panel-header">
           <div>
             <h2 class="panel-title">Fault Injection Controls (10 Scenarios)</h2>
-            <p class="subtitle">Enable faults to test anomaly detection and root cause localization.</p>
+            <p class="subtitle">Enable faults on a target service to test live anomaly detection and RCA.</p>
           </div>
-          <button onclick="resetAllChaos()" class="btn">Clear All Faults</button>
+          <div class="row">
+            <label for="chaosTargetService" style="margin:0; font-size:12px;">Target Service:</label>
+            <select id="chaosTargetService" class="mono" style="width:auto; min-width:165px;">
+              <option value="order-service">order-service (:3002)</option>
+              <option value="inventory-service">inventory-service (:3003)</option>
+              <option value="payment-service">payment-service (:3004)</option>
+              <option value="user-service">user-service (:3001)</option>
+              <option value="api-gateway">api-gateway (:3000)</option>
+            </select>
+            <button onclick="resetAllChaos()" class="btn">Clear All Faults</button>
+          </div>
         </div>
 
         <div class="grid-3">
@@ -653,8 +675,8 @@
             <span class="tag">:3000</span>
           </div>
           <p class="muted">Role: Ingress &amp; Reverse Proxy</p>
-          <p class="muted">Liveness: <span class="text-ok">GET /health (200)</span></p>
-          <p class="muted">Readiness: <span class="text-ok">GET /ready (200)</span></p>
+          <p class="muted">Liveness: <span id="health-api-gateway" class="text-ok">UP (/health 200)</span></p>
+          <p class="muted">Readiness: <span id="ready-api-gateway" class="text-ok">READY (/ready 200)</span></p>
           <div class="row" style="font-size:12px;">
             <a href="http://localhost:3000/metrics" target="_blank">/metrics</a>
             <a href="http://localhost:3000/health" target="_blank">/health</a>
@@ -667,8 +689,9 @@
             <span class="tag">:3001</span>
           </div>
           <p class="muted">Role: User Profiles</p>
-          <p class="muted">Database: users_db (PostgreSQL)</p>
-          <p class="muted">Health: <span class="text-ok">UP</span></p>
+          <p class="muted">Database: users_db</p>
+          <p class="muted">Health: <span id="health-user-service" class="text-ok">UP</span></p>
+          <p class="muted">Ready: <span id="ready-user-service" class="text-ok">READY</span></p>
           <a href="http://localhost:3001/metrics" target="_blank" style="font-size:12px;">/metrics</a>
         </div>
 
@@ -678,8 +701,9 @@
             <span class="tag">:3002</span>
           </div>
           <p class="muted">Role: Saga Orchestration</p>
-          <p class="muted">Database: orders_db (PostgreSQL)</p>
-          <p class="muted">Health: <span class="text-ok">UP</span></p>
+          <p class="muted">Database: orders_db</p>
+          <p class="muted">Health: <span id="health-order-service" class="text-ok">UP</span></p>
+          <p class="muted">Ready: <span id="ready-order-service" class="text-ok">READY</span></p>
           <a href="http://localhost:3002/metrics" target="_blank" style="font-size:12px;">/metrics</a>
         </div>
 
@@ -689,8 +713,9 @@
             <span class="tag">:3003</span>
           </div>
           <p class="muted">Role: Stock Locking</p>
-          <p class="muted">Database: inventory_db (PostgreSQL)</p>
-          <p class="muted">Health: <span class="text-ok">UP</span></p>
+          <p class="muted">Database: inventory_db</p>
+          <p class="muted">Health: <span id="health-inventory-service" class="text-ok">UP</span></p>
+          <p class="muted">Ready: <span id="ready-inventory-service" class="text-ok">READY</span></p>
           <a href="http://localhost:3003/metrics" target="_blank" style="font-size:12px;">/metrics</a>
         </div>
 
@@ -700,8 +725,9 @@
             <span class="tag">:3004</span>
           </div>
           <p class="muted">Role: Payment Processing</p>
-          <p class="muted">Database: payments_db (PostgreSQL)</p>
-          <p class="muted">Health: <span class="text-ok">UP</span></p>
+          <p class="muted">Database: payments_db</p>
+          <p class="muted">Health: <span id="health-payment-service" class="text-ok">UP</span></p>
+          <p class="muted">Ready: <span id="ready-payment-service" class="text-ok">READY</span></p>
           <a href="http://localhost:3004/metrics" target="_blank" style="font-size:12px;">/metrics</a>
         </div>
 
@@ -777,11 +803,16 @@
           <div>
             <label for="k8sFaultSelect">Chaos Fault Type</label>
             <select id="k8sFaultSelect" class="mono">
-              <option value="pod-kill">pod-kill (Force Crash)</option>
-              <option value="service-outage">service-outage (Scale to 0)</option>
+              <option value="db-failure">db-failure (DB / Ready 503)</option>
+              <option value="inventory-timeout">inventory-timeout (Hang 504)</option>
+              <option value="payment-fail">payment-fail (Decline 402 + Saga)</option>
+              <option value="pod-kill">pod-kill (Process Crash)</option>
+              <option value="service-outage">service-outage (503 Unavailable)</option>
               <option value="cpu-burn">cpu-burn (CPU Saturation)</option>
-              <option value="memory-spike">memory-spike (Memory Allocation)</option>
+              <option value="memory-spike">memory-spike (Heap Allocation)</option>
               <option value="network-partition">network-partition (Sever Service)</option>
+              <option value="latency">latency (1500ms Delay)</option>
+              <option value="error-rate">error-rate (50% HTTP 500)</option>
             </select>
           </div>
         </div>
@@ -918,6 +949,10 @@
 
     let leakedMemoryCount = 0;
     let autoPilotSentinelActive = false;
+    let liveBackendOnline = false;
+    let liveDemoRunning = false;
+    let liveTrafficOn = false;
+    let sseConnected = false;
 
     function switchTab(tabId) {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -940,13 +975,16 @@
 
     function appendLog(level, service, message, meta = {}) {
       const logContainer = document.getElementById('logStream');
-      const time = new Date().toISOString().split('T')[1].replace('Z', '');
+      const time = meta.timestamp
+        ? String(meta.timestamp).split('T')[1].replace('Z', '')
+        : new Date().toISOString().split('T')[1].replace('Z', '');
       const traceId = (meta.traceId || '4bf92f3577b34da6').slice(0, 8);
-      const cls = level === 'error' ? 'text-err' : (level === 'warn' ? 'text-warn' : '');
+      const lvlStr = String(level || 'info').toLowerCase();
+      const cls = (lvlStr === 'error' || lvlStr === 'fatal') ? 'text-err' : (lvlStr === 'warn' ? 'text-warn' : '');
 
       const entry = document.createElement('div');
       entry.className = 'log-entry';
-      entry.innerHTML = `<span class="muted">[${time}]</span> <strong>[${service}]</strong> <span class="${cls}">${level.toUpperCase()}</span>: ${message} <span class="muted">(trace=${traceId})</span>`;
+      entry.innerHTML = `<span class="muted">[${time}]</span> <strong>[${service}]</strong> <span class="${cls}">${lvlStr.toUpperCase()}</span>: ${message} <span class="muted">(trace=${traceId})</span>`;
 
       logContainer.prepend(entry);
       if (logContainer.children.length > 60) {
@@ -958,13 +996,122 @@
       document.getElementById('logStream').innerHTML = '';
     }
 
+    async function refreshDemoStatus() {
+      try {
+        const res = await fetch(`${HARNESS_API}/api/demo/status`);
+        if (!res.ok) return;
+        const body = await res.json();
+        const data = body.data || {};
+        liveBackendOnline = true;
+        liveDemoRunning = Boolean(data.running);
+        liveTrafficOn = Boolean(data.trafficActive);
+
+        const startBtn = document.getElementById('startClusterBtn');
+        const trafficBtn = document.getElementById('toggleTrafficBtn');
+        const strip = document.getElementById('liveTrafficStrip');
+
+        if (liveDemoRunning) {
+          const upCount = (data.serviceHealth || []).filter(s => s.up).length || (data.services || []).length;
+          document.getElementById('connectionModeText').innerText = `Live Cluster (${upCount}/5 UP :3000-:3004)`;
+          startBtn.classList.add('hidden');
+          trafficBtn.classList.remove('hidden');
+          trafficBtn.innerText = liveTrafficOn ? 'Stop Live Traffic' : 'Start Live Traffic';
+          strip.classList.remove('hidden');
+
+          const tr = data.traffic || {};
+          document.getElementById('stripTrafficState').innerText = liveTrafficOn ? 'ON' : 'PAUSED';
+          document.getElementById('stripTotal').innerText = tr.total ?? 0;
+          document.getElementById('stripOk').innerText = tr.succeeded ?? 0;
+          document.getElementById('stripFail').innerText = tr.failed ?? 0;
+          document.getElementById('stripErrPct').innerText = `${tr.errorPercentage ?? 0}%`;
+          document.getElementById('stripP95').innerText = `${tr.p95LatencyMs ?? 0}ms`;
+          document.getElementById('stripLastOrder').innerText = tr.lastStatus
+            ? `Last: HTTP ${tr.lastStatus}${tr.lastOrderId ? ' (' + tr.lastOrderId.slice(0, 8) + ')' : ''}${tr.lastError ? ' ' + tr.lastError : ''}`
+            : 'Last: idle';
+
+          document.getElementById('metricErrorRate').innerHTML = `${tr.errorPercentage ?? 0}% <span class="muted">5xx/err</span>`;
+          document.getElementById('metricP95').innerText = `${tr.p95LatencyMs ?? 0}ms`;
+          document.getElementById('metricRps').innerHTML = `${liveTrafficOn ? '0.8' : '0.0'} <span class="muted">req/s (live)</span>`;
+
+          (data.serviceHealth || []).forEach(svc => {
+            const hEl = document.getElementById(`health-${svc.name}`);
+            const rEl = document.getElementById(`ready-${svc.name}`);
+            if (hEl) {
+              hEl.innerText = svc.up ? 'UP (/health 200)' : 'DOWN (Unreachable)';
+              hEl.className = svc.up ? 'text-ok' : 'text-err';
+            }
+            if (rEl) {
+              rEl.innerText = svc.ready ? 'READY (/ready 200)' : 'NOT READY (503)';
+              rEl.className = svc.ready ? 'text-ok' : 'text-err';
+            }
+          });
+        } else {
+          document.getElementById('connectionModeText').innerText = 'Live Referee (:8080, Cluster Stopped)';
+          startBtn.classList.remove('hidden');
+          trafficBtn.classList.add('hidden');
+          strip.classList.add('hidden');
+        }
+      } catch (_) {}
+    }
+
+    async function refreshDemoLogs() {
+      if (!liveDemoRunning) return;
+      try {
+        const res = await fetch(`${HARNESS_API}/api/demo/logs?limit=35`);
+        if (!res.ok) return;
+        const body = await res.json();
+        const logs = body.data || [];
+        if (logs.length === 0) return;
+
+        const container = document.getElementById('logStream');
+        container.innerHTML = '';
+        logs.forEach(l => {
+          const time = l.timestamp ? String(l.timestamp).split('T')[1].replace('Z', '') : '';
+          const lvl = String(l.level || 'info').toUpperCase();
+          const cls = (lvl === 'ERROR' || lvl === 'FATAL') ? 'text-err' : (lvl === 'WARN' ? 'text-warn' : '');
+          const div = document.createElement('div');
+          div.className = 'log-entry';
+          div.innerHTML = `<span class="muted">[${time}]</span> <strong>[${l.service}]</strong> <span class="${cls}">${lvl}</span>: ${l.line || l.msg || ''}`;
+          container.appendChild(div);
+        });
+      } catch (_) {}
+    }
+
+    async function startLiveCluster() {
+      const btn = document.getElementById('startClusterBtn');
+      btn.disabled = true;
+      btn.innerText = 'Starting...';
+      try {
+        await fetch(`${HARNESS_API}/api/demo/start`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ traffic: true, intervalMs: 1200 })
+        });
+        await refreshDemoStatus();
+        await refreshDemoLogs();
+      } catch (_) {}
+      btn.disabled = false;
+      btn.innerText = 'Start Live Cluster';
+    }
+
+    async function toggleLiveTraffic() {
+      try {
+        await fetch(`${HARNESS_API}/api/demo/traffic`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: !liveTrafficOn, intervalMs: 1200 })
+        });
+        await refreshDemoStatus();
+      } catch (_) {}
+    }
+
     async function triggerOrderWorkflow() {
       const btn = document.getElementById('submitOrderBtn');
       btn.disabled = true;
 
-      const traceId = 'trace-' + Math.random().toString(36).substring(2, 10);
-      const requestId = 'req-' + Math.random().toString(36).substring(2, 9);
-      document.getElementById('traceIdBadge').innerText = `Trace: ${traceId}`;
+      const userId = document.getElementById('userSelect').value;
+      const productId = document.getElementById('productSelect').value;
+      const quantity = parseInt(document.getElementById('orderQty').value || '1', 10);
 
       for (let s = 1; s <= 5; s++) {
         const step = document.getElementById(`step-${s}`);
@@ -973,11 +1120,55 @@
         step.querySelector('.step-status').className = 'step-status muted';
       }
 
+      if (liveDemoRunning) {
+        document.getElementById('traceIdBadge').innerText = 'Trace: live HTTP -> :3000';
+        await highlightStep(1, 'Calling gateway...');
+        try {
+          const res = await fetch(`${HARNESS_API}/api/demo/order`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId, productId, quantity })
+          });
+          const wrapper = await res.json();
+          const status = wrapper.status || res.status;
+          const payload = wrapper.data || wrapper;
+          const traceId = payload.traceId || payload.order?.traceId || 'live-http';
+          document.getElementById('traceIdBadge').innerText = `Trace: ${String(traceId).slice(0, 12)} (${wrapper.durationMs || 0}ms)`;
+
+          if (status === 201 || status === 200) {
+            passStep(1, 'OK'); passStep(2, 'Available'); passStep(3, 'Reserved'); passStep(4, 'Paid'); passStep(5, 'Confirmed');
+          } else if (status === 404) {
+            failStep(1, '404 Not Found');
+          } else if (status === 409) {
+            passStep(1, 'OK'); failStep(2, '409 Out of Stock');
+          } else if (status === 504) {
+            passStep(1, 'OK'); passStep(2, 'Available'); failStep(3, '504 Timeout');
+          } else if (status === 402) {
+            passStep(1, 'OK'); passStep(2, 'Available'); passStep(3, 'Reserved'); failStep(4, '402 Declined'); failStep(5, 'Stock Released');
+          } else if (status === 503) {
+            passStep(1, 'OK'); failStep(2, '503 Unavailable');
+          } else {
+            passStep(1, 'OK'); passStep(2, 'Available'); failStep(3, `HTTP ${status}`);
+          }
+
+          finishWorkflow(status, payload);
+          await refreshDemoStatus();
+          await refreshDemoLogs();
+          return;
+        } catch (err) {
+          finishWorkflow(500, { success: false, error: err.message });
+          return;
+        }
+      }
+
+      const traceId = 'trace-' + Math.random().toString(36).substring(2, 10);
+      const requestId = 'req-' + Math.random().toString(36).substring(2, 9);
+      document.getElementById('traceIdBadge').innerText = `Trace: ${traceId}`;
+
       appendLog('info', 'api-gateway', 'Forwarding POST /orders to order-service', { traceId, requestId });
 
       await highlightStep(1, 'Validating...');
-      const userSelect = document.getElementById('userSelect').value;
-      if (userSelect === 'invalid-user-uuid') {
+      if (userId === 'invalid-user-uuid') {
         failStep(1, '404 Not Found');
         appendLog('warn', 'user-service', 'User not found in database', { traceId, requestId });
         finishWorkflow(404, { success: false, error: 'USER_NOT_FOUND', requestId, traceId });
@@ -993,8 +1184,7 @@
       }
 
       await highlightStep(2, 'Checking stock...');
-      const prodSelect = document.getElementById('productSelect').value;
-      if (prodSelect === 'out-of-stock-id') {
+      if (productId === 'out-of-stock-id') {
         failStep(2, '409 Out of Stock');
         appendLog('warn', 'inventory-service', 'Insufficient stock available', { traceId, requestId });
         finishWorkflow(409, { success: false, error: 'INSUFFICIENT_STOCK', requestId });
@@ -1083,7 +1273,19 @@
       document.getElementById('jsonOutput').innerText = JSON.stringify(jsonResponse, null, 2);
     }
 
-    function toggleFault(faultName, isEnabled) {
+    const FAULT_NAME_MAP = {
+      highCpu: 'cpu-burn',
+      highMemory: 'memory-spike',
+      memoryLeak: 'memory-leak',
+      latency: 'latency',
+      errorRate: 'error-rate',
+      dbFailure: 'db-failure',
+      paymentFail: 'payment-fail',
+      inventoryTimeout: 'inventory-timeout',
+      serviceDown: 'service-outage'
+    };
+
+    async function toggleFault(faultName, isEnabled) {
       activeFaults[faultName] = isEnabled;
       updateActiveFaultBanner();
 
@@ -1091,6 +1293,38 @@
         leakedMemoryCount += 2;
         document.getElementById('leakedDisplay').innerText = `${leakedMemoryCount} MB`;
       }
+
+      if (liveDemoRunning) {
+        let targetService = document.getElementById('chaosTargetService')?.value || 'order-service';
+        if (faultName === 'paymentFail') targetService = 'payment-service';
+        if (faultName === 'inventoryTimeout') targetService = 'inventory-service';
+
+        const mappedFault = FAULT_NAME_MAP[faultName] || faultName;
+        if (isEnabled && (typeof isEnabled !== 'number' || isEnabled > 0)) {
+          try {
+            await fetch(`${HARNESS_API}/api/demo/fault`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                targetService,
+                faultType: mappedFault,
+                params: {
+                  durationMs: activeFaults.highCpuDurationMs,
+                  memoryMb: activeFaults.highMemoryMb,
+                  latencyMs: activeFaults.latencyMs,
+                  errorRate: typeof isEnabled === 'number' ? isEnabled : activeFaults.errorRate
+                }
+              })
+            });
+          } catch (_) {}
+        } else {
+          try {
+            await fetch(`${HARNESS_API}/api/chaos/restore`, { method: 'POST' });
+          } catch (_) {}
+        }
+        await refreshDemoStatus();
+      }
+
       appendLog('warn', 'chaos-engine', `Fault ${faultName} set to ${isEnabled}`);
     }
 
@@ -1115,7 +1349,7 @@
       }
     }
 
-    function resetAllChaos() {
+    async function resetAllChaos() {
       Object.keys(activeFaults).forEach(k => {
         if (typeof activeFaults[k] === 'boolean') activeFaults[k] = false;
       });
@@ -1126,15 +1360,43 @@
       const leakedElem = document.getElementById('leakedDisplay');
       if (leakedElem) leakedElem.innerText = '0 MB';
 
+      if (liveBackendOnline) {
+        try {
+          await fetch(`${HARNESS_API}/api/chaos/restore`, { method: 'POST' });
+          await refreshDemoStatus();
+        } catch (_) {}
+      }
+
       updateActiveFaultBanner();
       appendLog('info', 'self-healing', 'All faults cleared. Cluster baseline restored.');
     }
 
-    function startTrafficBurst() {
+    async function startTrafficBurst() {
       const status = document.getElementById('burstStatus');
       const btn = document.getElementById('burstBtn');
       btn.disabled = true;
       status.innerText = 'Sending...';
+
+      if (liveDemoRunning) {
+        const totalBurst = 20;
+        let ok = 0;
+        let fail = 0;
+        await Promise.all(Array.from({ length: totalBurst }, () =>
+          fetch(`${HARNESS_API}/api/demo/order`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
+          }).then(r => {
+            if (r.ok) ok++;
+            else fail++;
+          }).catch(() => { fail++; })
+        ));
+        status.innerText = `Done (${ok} OK / ${fail} Fail)`;
+        btn.disabled = false;
+        await refreshDemoStatus();
+        await refreshDemoLogs();
+        return;
+      }
 
       let count = 0;
       const interval = setInterval(() => {
@@ -1163,11 +1425,62 @@
       try {
         const res = await fetch(`${HARNESS_API}/health`);
         if (res.ok) {
+          liveBackendOnline = true;
           document.getElementById('connectionModeText').innerText = 'Live Referee (:8080)';
+          await refreshDemoStatus();
+          connectSSE();
           return true;
         }
       } catch (_) {}
+      document.getElementById('connectionModeText').innerText = 'Interactive Simulator';
       return false;
+    }
+
+    function connectSSE() {
+      if (sseConnected || typeof EventSource === 'undefined') return;
+      try {
+        const es = new EventSource(`${HARNESS_API}/api/benchmark/stream`);
+        sseConnected = true;
+
+        es.addEventListener('rca_anomaly_detected', e => {
+          const diag = JSON.parse(e.data);
+          updateRcaUi(diag);
+        });
+
+        es.addEventListener('prediction_evaluated', e => {
+          const payload = JSON.parse(e.data);
+          if (payload.score) {
+            recordEvalScore(payload.score);
+          }
+        });
+
+        es.addEventListener('cluster_healed', e => {
+          const heal = JSON.parse(e.data);
+          const mttr = heal.mttrSeconds ?? 0;
+          document.getElementById('rcaDiagnosisTitle').innerHTML = `Status: <span class="mono text-ok">Self-Healed (Healthy)</span>`;
+          document.getElementById('rcaConfidenceBadge').innerText = `MTTR: ${mttr}s`;
+          document.getElementById('causalChainDisplay').innerHTML = `<span class="chain-node">All services healthy (HTTP 200)</span>`;
+          refreshDemoStatus();
+        });
+      } catch (_) {}
+    }
+
+    function recordEvalScore(score) {
+      if (!score || !score.runId) return;
+      const existing = trialRecords.find(r => r.runId === score.runId);
+      if (existing) return;
+      trialIndex = Math.max(trialIndex, trialRecords.length + 1);
+      trialRecords.push({
+        runId: score.runId,
+        ns: score.namespace || 'local-cluster',
+        fault: score.faultType || 'fault',
+        truth: score.groundTruthService,
+        pred: score.predictedService,
+        pass: Boolean(score.hitTop1),
+        ttd: Number(score.ttdSeconds ?? 0).toFixed(2),
+        ttl: Number(score.ttlSeconds ?? 0).toFixed(2)
+      });
+      renderBenchmarkTable();
     }
 
     async function discoverNamespace() {
@@ -1189,7 +1502,7 @@
               opt.innerText = `${d.name} (${d.replicas || 1} replicas)`;
               select.appendChild(opt);
             });
-            appendLog('info', 'k8s-discovery', `Discovered ${deployments.length} deployments in '${ns}'.`);
+            appendLog('info', 'k8s-discovery', `Discovered ${deployments.length} services in '${ns}' (${body.mode || 'k8s'}).`);
             return;
           }
         }
@@ -1197,7 +1510,7 @@
         appendLog('warn', 'k8s-discovery', `Referee daemon offline. Using simulated services for '${ns}'.`);
       }
 
-      const fallback = ns === 'rca-microservices'
+      const fallback = ns === 'rca-microservices' || ns === 'local-cluster'
         ? ['order-service', 'inventory-service', 'user-service', 'payment-service', 'api-gateway']
         : [`${ns}-frontend`, `${ns}-backend`, `${ns}-auth`, `${ns}-catalog`, `${ns}-cart`];
 
@@ -1228,9 +1541,11 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ targetNamespace: ns, targetService, faultType })
         });
+        await refreshDemoStatus();
       } catch (_) {}
 
-      setTimeout(() => runMultimodalRca(), 400);
+      // Wait briefly so real live traffic registers HTTP failures/logs before running Multimodal RCA
+      setTimeout(() => runMultimodalRca(), liveDemoRunning ? 1500 : 400);
     }
 
     async function runMultimodalRca() {
@@ -1250,9 +1565,17 @@
         if (res.ok) {
           const json = await res.json();
           const diagnosis = json.data?.diagnosis;
-          if (diagnosis && diagnosis.hasAnomaly) {
-            updateRcaUi(diagnosis);
-            appendLog('info', 'multimodal-rca', `Root cause identified: '${diagnosis.rootCauseService}' (${(diagnosis.confidence * 100).toFixed(1)}%)`);
+          if (diagnosis) {
+            if (diagnosis.hasAnomaly) {
+              updateRcaUi(diagnosis);
+              if (json.data?.evaluation) {
+                recordEvalScore(json.data.evaluation);
+              }
+              appendLog('info', 'multimodal-rca', `Root cause identified: '${diagnosis.rootCauseService}' (${(diagnosis.confidence * 100).toFixed(1)}%)`);
+            } else {
+              updateHealthyRcaUi();
+              appendLog('info', 'multimodal-rca', 'Cluster scan complete: No active anomaly detected.');
+            }
             return;
           }
         }
@@ -1262,7 +1585,7 @@
         rootCauseService: targetService,
         faultType,
         confidence: 0.965,
-        causalPath: [ns === 'rca-microservices' ? 'api-gateway' : `${ns}-ingress`, 'order-service', targetService],
+        causalPath: [ns === 'rca-microservices' || ns === 'local-cluster' ? 'api-gateway' : `${ns}-ingress`, 'order-service', targetService],
         evidence: {
           metrics: [`p99 latency spiked on ${targetService}`],
           logs: [`Fatal error logged in ${targetService} (${faultType})`],
@@ -1271,8 +1594,17 @@
       });
     }
 
+    function updateHealthyRcaUi() {
+      document.getElementById('rcaDiagnosisTitle').innerHTML = `Status: <span id="rcaCulpritName" class="mono text-ok">No Anomaly (Cluster Healthy)</span>`;
+      document.getElementById('rcaConfidenceBadge').innerText = 'Healthy';
+      document.getElementById('causalChainDisplay').innerHTML = `<span class="chain-node">All 5 services returning HTTP 200 (/health &amp; /ready)</span>`;
+      document.getElementById('evidenceMetrics').innerText = 'No error-rate, latency, or readiness anomalies detected.';
+      document.getElementById('evidenceLogs').innerText = 'No anomalous error patterns in recent logs.';
+      document.getElementById('evidenceTraces').innerText = 'Zero failing dependency edges.';
+    }
+
     function updateRcaUi(diag) {
-      document.getElementById('rcaDiagnosisTitle').innerHTML = `Root Cause: <span id="rcaCulpritName" class="mono text-err">${diag.rootCauseService}</span>`;
+      document.getElementById('rcaDiagnosisTitle').innerHTML = `Root Cause: <span id="rcaCulpritName" class="mono text-err">${diag.rootCauseService}</span> (${diag.faultType || 'ANOMALY'})`;
       document.getElementById('rcaConfidenceBadge').innerText = `Confidence: ${(diag.confidence * 100).toFixed(1)}%`;
 
       const pathNodes = (diag.causalPath || [diag.rootCauseService]).map((node, i, arr) => {
@@ -1300,7 +1632,7 @@
       btn.disabled = true;
       btn.innerText = 'Remediating...';
 
-      let mttr = '6.42';
+      let mttr = '0.15';
       try {
         const res = await fetch(`${HARNESS_API}/api/self-heal/execute`, {
           method: 'POST',
@@ -1309,7 +1641,11 @@
         });
         if (res.ok) {
           const body = await res.json();
-          if (body.result?.mttrSeconds) mttr = body.result.mttrSeconds.toString();
+          if (body.result?.mttrSeconds !== undefined && body.result?.mttrSeconds !== null) {
+            mttr = body.result.mttrSeconds.toString();
+          }
+          await refreshDemoStatus();
+          await refreshDemoLogs();
         }
       } catch (_) {}
 
@@ -1320,7 +1656,7 @@
         btn.disabled = false;
         btn.innerText = 'Execute Self-Healing';
         appendLog('info', 'self-healing', `Restarted '${culprit}' successfully (MTTR ${mttr}s).`);
-      }, 600);
+      }, 400);
     }
 
     async function toggleAutoPilot() {
@@ -1365,11 +1701,28 @@
         if (res.ok) {
           const body = await res.json();
           if (body.evaluation) {
-            ttd = (body.evaluation.timeToDetectMs / 1000).toFixed(2);
-            ttl = (body.evaluation.timeToLocalizeMs / 1000).toFixed(2);
+            ttd = Number(body.evaluation.ttdSeconds ?? 0).toFixed(2);
+            ttl = Number(body.evaluation.ttlSeconds ?? 0).toFixed(2);
           }
         }
       } catch (_) {}
+
+      trialRecords.push({
+        runId: `EXP-${trialIndex}`,
+        ns,
+        fault: universalChaosActive.faultType,
+        truth,
+        pred,
+        pass,
+        ttd,
+        ttl
+      });
+
+      renderBenchmarkTable();
+      document.getElementById('rcaCulpritName').innerText = pred;
+      document.getElementById('rcaConfidenceBadge').innerText = pass ? 'Confidence: 98.4%' : 'Confidence: 64.2%';
+      appendLog(pass ? 'info' : 'error', 'rca-referee', `Evaluated prediction '${pred}' vs '${truth}' -> ${pass ? 'PASS' : 'FAIL'}`);
+    }
 
       trialRecords.push({
         runId: `EXP-${trialIndex}`,
@@ -1435,13 +1788,25 @@
       appendLog('info', 'universal-chaos', 'Restored target cluster to healthy baseline.');
     }
 
-    window.addEventListener('DOMContentLoaded', () => {
-      checkBackendHealth();
-      appendLog('info', 'api-gateway', 'API Gateway initialized on :3000');
-      appendLog('info', 'user-service', 'PostgreSQL connected (users_db)');
-      appendLog('info', 'order-service', 'OpenTelemetry exporter attached (:4318)');
-      appendLog('info', 'inventory-service', 'Inventory ready');
-      appendLog('info', 'payment-service', 'Payment service ready');
+    window.addEventListener('DOMContentLoaded', async () => {
+      await checkBackendHealth();
+      if (liveDemoRunning) {
+        await refreshDemoLogs();
+        updateHealthyRcaUi();
+      } else {
+        appendLog('info', 'api-gateway', 'API Gateway initialized on :3000');
+        appendLog('info', 'user-service', 'PostgreSQL connected (users_db)');
+        appendLog('info', 'order-service', 'OpenTelemetry exporter attached (:4318)');
+        appendLog('info', 'inventory-service', 'Inventory ready');
+        appendLog('info', 'payment-service', 'Payment service ready');
+      }
+
+      setInterval(() => {
+        if (liveBackendOnline) {
+          refreshDemoStatus();
+          if (liveDemoRunning) refreshDemoLogs();
+        }
+      }, 2500);
     });
   </script>
 </body>

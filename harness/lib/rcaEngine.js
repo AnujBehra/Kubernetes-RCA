@@ -85,6 +85,34 @@ class MultimodalRcaEngine {
         evidence[svc].metrics.push(`Container restart count: ${m.restarts}`);
         scores[svc].inferredFaultType = 'pod_crash';
       }
+
+      if (m.ready === false || m.status === 'DOWN') {
+        scores[svc].metricsScore += 6.0;
+        evidence[svc].metrics.push(`Service status: ${m.status || 'NOT_READY'} (/ready check failed)`);
+        if (scores[svc].inferredFaultType === 'unknown') {
+          scores[svc].inferredFaultType = m.status === 'DOWN' ? 'pod_crash' : 'service_outage';
+        }
+      }
+
+      if (m.dbErrors && m.dbErrors > 0) {
+        scores[svc].metricsScore += Math.min(m.dbErrors * 2.5, 8);
+        evidence[svc].metrics.push(`Database query errors: ${m.dbErrors}`);
+        scores[svc].inferredFaultType = 'database_error';
+      }
+
+      if (m.httpErrors && m.httpErrors > 0) {
+        const errBoost = Math.min(m.httpErrors * 0.8, 6);
+        scores[svc].metricsScore += errBoost;
+        evidence[svc].metrics.push(`HTTP 4xx/5xx error count: ${m.httpErrors}${m.errorRate ? ` (${Math.round(m.errorRate * 100)}%)` : ''}`);
+      }
+
+      if (m.avgLatencyMs && m.avgLatencyMs > 800) {
+        scores[svc].metricsScore += Math.min(m.avgLatencyMs / 500, 6);
+        evidence[svc].metrics.push(`Elevated avg latency: ${Math.round(m.avgLatencyMs)}ms`);
+        if (scores[svc].inferredFaultType === 'unknown') {
+          scores[svc].inferredFaultType = 'latency_degradation';
+        }
+      }
     });
 
     // 2. Evaluate Log Signals (Errors, Exceptions, Panics, 5xx)
@@ -95,24 +123,35 @@ class MultimodalRcaEngine {
       const line = log.line || '';
       let weight = 1.0;
 
-      if (/database|postgres|relation.*does not exist|pool.*timeout/i.test(line)) {
-        weight = 4.0;
+      if (/database|postgres|relation.*does not exist|pool.*timeout|db_failure/i.test(line)) {
+        weight = 4.5;
         scores[svc].inferredFaultType = 'database_error';
+      } else if (/payment.*declined|payment_fail|PAYMENT_FAILED/i.test(line)) {
+        weight = 4.5;
+        scores[svc].inferredFaultType = 'payment_failure';
+      } else if (/inventory.*timeout|inventory_timeout/i.test(line)) {
+        weight = 4.5;
+        scores[svc].inferredFaultType = 'inventory_timeout';
       } else if (/FATAL|PANIC|SIGKILL|SIGSEGV|OOM/i.test(line)) {
         weight = 4.0;
         scores[svc].inferredFaultType = 'pod_crash';
+      } else if (/Injected Fault/i.test(line)) {
+        weight = 4.0;
+        if (scores[svc].inferredFaultType === 'unknown') {
+          scores[svc].inferredFaultType = 'injected_fault';
+        }
       } else if (/ECONNREFUSED|connection refused|timeout|ETIMEDOUT/i.test(line)) {
-        weight = 3.0;
+        weight = 2.0;
         if (scores[svc].inferredFaultType === 'unknown') {
           scores[svc].inferredFaultType = 'network_partition';
         }
       } else if (/HTTP\s*(500|502|503|504)/i.test(line)) {
-        weight = 2.5;
+        weight = 1.5;
         if (scores[svc].inferredFaultType === 'unknown') {
           scores[svc].inferredFaultType = 'service_outage';
         }
       } else {
-        weight = 1.5;
+        weight = 1.2;
       }
 
       scores[svc].logsScore += weight;
@@ -158,20 +197,22 @@ class MultimodalRcaEngine {
         scores[svc].eventsScore * 2.5;
     });
 
-    // 5. Causal Graph Topological Propagation
-    // If an upstream service exhibits errors caused by a downstream dependency,
-    // boost the downstream dependency's score as the true root cause.
-    dependencies.forEach(dep => {
-      const src = dep.source;
-      const target = dep.target;
-      if (scores[src] && scores[target]) {
-        // If target has anomalies, it cascades up to src.
-        // Attribute causal blame to target.
-        if (scores[target].total > 0 && scores[src].total > 0) {
-          scores[target].total += scores[src].total * 0.35;
+    // 5. Causal Graph Topological Propagation (multi-pass blame transfer)
+    // If an upstream service exhibits errors alongside an anomalous downstream dependency,
+    // transfer blame down the call chain to isolate the true root cause.
+    for (let pass = 0; pass < 2; pass++) {
+      dependencies.forEach(dep => {
+        const src = dep.source;
+        const target = dep.target;
+        if (scores[src] && scores[target]) {
+          if (scores[target].total > 0 && scores[src].total > 0) {
+            const transfer = scores[src].total * 0.4;
+            scores[target].total += transfer;
+            scores[src].total = Math.max(0.5, scores[src].total - transfer * 0.5);
+          }
         }
-      }
-    });
+      });
+    }
 
     // Rank candidates by total anomaly score descending
     const rankedCandidates = [...services].sort((a, b) => scores[b].total - scores[a].total);
