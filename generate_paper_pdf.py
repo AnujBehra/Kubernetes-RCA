@@ -292,13 +292,13 @@ def build_pdf(output_filename):
     # Figure 1: Topology Diagram
     fig1_path = os.path.join(FIGURES_DIR, "fig1_topology_and_blame_propagation.png")
     if os.path.exists(fig1_path):
-        story.append(Image(fig1_path, width=490, height=230))
+        story.append(Image(fig1_path, width=470, height=245))
         story.append(Paragraph("<b>Figure 1:</b> Distributed Microservice Topology & Two-Pass Topological Blame Propagation (api-gateway:3000 to inventory-service:3003).", fig_caption_style))
     
     # Figure 2: Timeline Diagram
     fig2_path = os.path.join(FIGURES_DIR, "fig2_timing_breakdown.png")
     if os.path.exists(fig2_path):
-        story.append(Image(fig2_path, width=490, height=170))
+        story.append(Image(fig2_path, width=470, height=180))
         story.append(Paragraph("<b>Figure 2:</b> Empirical Incident Lifespan Timeline (TTD = 1.85s, TTL = 0.73s, MTTR = 0.46s, Total Lifespan = 3.04s).", fig_caption_style))
     
     story.append(PageBreak())

@@ -13,110 +13,159 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 # Figure 1: Topology & Two-Pass Blame Propagation Architecture
 # -------------------------------------------------------------
 def generate_fig1_topology():
-    fig, ax = plt.subplots(figsize=(8.5, 4.2), dpi=250)
+    fig, ax = plt.subplots(figsize=(9.4, 5.2), dpi=250)
     ax.set_xlim(0, 10)
-    ax.set_ylim(0, 5.5)
+    ax.set_ylim(0, 6.2)
     ax.axis('off')
 
     # Color palette
-    GATEWAY_COLOR = "#1e40af" # Blue
-    SVC_COLOR = "#0284c7"     # Sky Blue
-    FAULT_COLOR = "#b91c1c"   # Red
-    TRANSFER_COLOR = "#d97706"# Amber
-    BG_BOX = "#f8fafc"
+    GATEWAY_COL = '#1e3a8a' # Deep blue
+    USER_COL = '#0284c7'    # Sky blue
+    ORDER_COL = '#4338ca'   # Indigo
+    INV_COL = '#b91c1c'     # Crimson Red (Culprit)
+    PAY_COL = '#0d9488'     # Teal
+    BLAME_BG = '#fffbeb'    # Amber light
+    BLAME_EC = '#d97706'    # Amber border
 
-    # Draw client
-    ax.text(5, 5.2, "Client Traffic (Continuous 1.2s Poisson Load)", ha='center', va='center',
-            fontsize=9.5, fontweight='bold', color="#0f172a",
-            bbox=dict(boxstyle="round,pad=0.4", fc="#e2e8f0", ec="#94a3b8", lw=1))
+    # 1. Client Traffic Box
+    ax.text(5.0, 5.75, 'Client Ingress Traffic (1.2s Continuous Poisson Load)',
+            ha='center', va='center', fontsize=8.8, fontweight='bold', color='#0f172a',
+            bbox=dict(boxstyle='round,pad=0.4', fc='#e2e8f0', ec='#94a3b8', lw=1.2))
 
-    # Draw Ingress Gateway
-    ax.text(5, 4.0, "api-gateway (:3000)\n[Perimeter Ingress Proxy]\nRaw Score: 5.1 → After Blame Pass: 1.2", ha='center', va='center',
-            fontsize=8.5, fontweight='bold', color='white',
-            bbox=dict(boxstyle="round,pad=0.5", fc=GATEWAY_COLOR, ec="#1e3a8a", lw=1.5))
-    ax.annotate('', xy=(5, 4.4), xytext=(5, 4.9),
-                arrowprops=dict(arrowstyle="->", lw=1.5, color="#0f172a"))
+    # Arrow Client -> Gateway
+    ax.annotate('', xy=(5.0, 4.95), xytext=(5.0, 5.5),
+                arrowprops=dict(arrowstyle='->', lw=1.5, color='#0f172a'))
 
-    # Draw User Service
-    ax.text(1.8, 2.3, "user-service (:3001)\n[Profile & Auth Store]\nRaw Score: 0.0\nStatus: READY (200)", ha='center', va='center',
-            fontsize=8, fontweight='bold', color='white',
-            bbox=dict(boxstyle="round,pad=0.5", fc=SVC_COLOR, ec="#0369a1", lw=1.5))
-    ax.annotate('', xy=(2.4, 2.8), xytext=(4.3, 3.6),
-                arrowprops=dict(arrowstyle="->", lw=1.2, color="#475569"))
+    # 2. Ingress Gateway (:3000)
+    ax.text(5.0, 4.35, 'api-gateway (:3000)\n[Perimeter Ingress Proxy]\nRaw Anomaly Score: 5.1 → After Blame Transfer: 1.2\nReceives 500/502/504 Cascade from Downstream',
+            ha='center', va='center', fontsize=8.2, fontweight='bold', color='white',
+            bbox=dict(boxstyle='round,pad=0.55', fc=GATEWAY_COL, ec='#172554', lw=1.5))
 
-    # Draw Order Service (Orchestrator)
-    ax.text(6.8, 2.4, "order-service (:3002)\n[Saga Orchestrator]\nSymptom: HTTP 500 / Timeout\nRaw Score: 7.5 → Blame Pass: 4.8", ha='center', va='center',
-            fontsize=8, fontweight='bold', color='white',
-            bbox=dict(boxstyle="round,pad=0.5", fc="#4338ca", ec="#3730a3", lw=1.5))
-    ax.annotate('', xy=(6.2, 3.0), xytext=(5.6, 3.6),
-                arrowprops=dict(arrowstyle="->", lw=1.2, color="#475569"))
+    # 3. Middle Tier: user-service (left) & order-service (right)
+    # user-service (:3001)
+    ax.text(2.0, 2.7, 'user-service (:3001)\n[Profile & Identity Store]\nStatus: READY (200 OK)\nRaw Anomaly Score: 0.0',
+            ha='center', va='center', fontsize=7.8, fontweight='bold', color='white',
+            bbox=dict(boxstyle='round,pad=0.45', fc=USER_COL, ec='#0369a1', lw=1.2))
 
-    # Draw Inventory Service (CULPRIT)
-    ax.text(4.8, 0.7, "inventory-service (:3003) [PRIMARY CULPRIT]\n[Stock & PostgreSQL Store]\nFault: DB Pool Exhaustion / /ready 503\nFinal RCA Blame Score: 31.2 (Top-1 Match)", ha='center', va='center',
-            fontsize=8.5, fontweight='bold', color='white',
-            bbox=dict(boxstyle="round,pad=0.5", fc=FAULT_COLOR, ec="#991b1b", lw=2))
-    ax.annotate('', xy=(5.4, 1.4), xytext=(6.3, 1.8),
-                arrowprops=dict(arrowstyle="->", lw=1.5, color=FAULT_COLOR))
+    # Arrow Gateway -> User
+    ax.annotate('', xy=(2.7, 3.15), xytext=(4.0, 3.85),
+                arrowprops=dict(arrowstyle='->', lw=1.2, color='#64748b', ls='--'))
 
-    # Draw Payment Service
-    ax.text(8.8, 0.7, "payment-service (:3004)\n[Card Processor]\nStatus: READY (200)\nRaw Score: 0.0", ha='center', va='center',
-            fontsize=8, fontweight='bold', color='white',
-            bbox=dict(boxstyle="round,pad=0.5", fc=SVC_COLOR, ec="#0369a1", lw=1.5))
-    ax.annotate('', xy=(8.3, 1.3), xytext=(7.4, 1.8),
-                arrowprops=dict(arrowstyle="->", lw=1.2, color="#475569"))
+    # order-service (:3002) - Saga Orchestrator
+    ax.text(7.8, 2.7, 'order-service (:3002)\n[Distributed Saga Orchestrator]\nSymptom: HTTP 500 / Timeout\nRaw Score: 7.5 → Blame Transfer: 4.8',
+            ha='center', va='center', fontsize=7.8, fontweight='bold', color='white',
+            bbox=dict(boxstyle='round,pad=0.5', fc=ORDER_COL, ec='#312e81', lw=1.5))
 
-    # Highlight Blame Propagation Arrows
-    ax.text(3.1, 3.7, "40% Blame Transfer\n(Gateway → Callee)", fontsize=7.5, color=TRANSFER_COLOR, fontweight='bold', rotation=-22)
-    ax.text(6.8, 1.3, "40% Blame Transfer\n(Order → Inventory)", fontsize=7.5, color=TRANSFER_COLOR, fontweight='bold', rotation=-32)
+    # Arrow Gateway -> Order
+    ax.annotate('', xy=(7.0, 3.15), xytext=(6.0, 3.85),
+                arrowprops=dict(arrowstyle='->', lw=1.8, color='#dc2626'))
 
-    # Title & Caption
+    # Pass 1 Blame Transfer Badge (Clear dedicated position at top-right)
+    ax.text(8.0, 3.95, 'Pass 1: Blame Transfer\n(40% score pushed to Order)',
+            ha='center', va='center', fontsize=7.2, fontweight='bold', color='#b45309',
+            bbox=dict(boxstyle='round,pad=0.35', fc=BLAME_BG, ec=BLAME_EC, lw=1.2))
+
+    # 4. Bottom Tier: inventory-service (left) & payment-service (right)
+    # inventory-service (:3003) - PRIMARY CULPRIT
+    ax.text(4.2, 0.95, 'inventory-service (:3003)  ★ PRIMARY ROOT CAUSE ★\n[Stock Reservation & PostgreSQL Persistence]\nFault: DB Connection Pool Exhaustion (/ready 503)\nPropagated Culprit Blame Score: 31.2 (Top-1 Match)',
+            ha='center', va='center', fontsize=8.2, fontweight='bold', color='white',
+            bbox=dict(boxstyle='round,pad=0.6', fc=INV_COL, ec='#7f1d1d', lw=2.2))
+
+    # Arrow Order -> Inventory
+    ax.annotate('', xy=(5.2, 1.6), xytext=(7.1, 2.2),
+                arrowprops=dict(arrowstyle='->', lw=2.2, color='#b91c1c'))
+
+    # Pass 2 Blame Transfer Badge (Clear dedicated position in between tiers)
+    ax.text(7.2, 1.45, 'Pass 2: Blame Transfer\n(40% score pushed to Inventory)',
+            ha='center', va='center', fontsize=7.2, fontweight='bold', color='#b45309',
+            bbox=dict(boxstyle='round,pad=0.35', fc=BLAME_BG, ec=BLAME_EC, lw=1.2))
+
+    # payment-service (:3004)
+    ax.text(8.8, 0.95, 'payment-service (:3004)\n[Card Authorizer]\nStatus: READY (200 OK)\nRaw Anomaly Score: 0.0',
+            ha='center', va='center', fontsize=7.8, fontweight='bold', color='white',
+            bbox=dict(boxstyle='round,pad=0.45', fc=PAY_COL, ec='#0f766e', lw=1.2))
+
+    # Arrow Order -> Payment
+    ax.annotate('', xy=(8.5, 1.5), xytext=(8.1, 2.2),
+                arrowprops=dict(arrowstyle='->', lw=1.2, color='#64748b', ls='--'))
+
+    # Diagnostic Legend Box at Bottom Left
+    ax.text(1.4, 0.95, 'Diagnostic Color Key:\n• Red Box: Injected Root Cause\n• Indigo Box: Cascading Symptom (Saga)\n• Blue/Teal: Normal Healthy Nodes\n• Amber Badges: Blame Flow',
+            ha='center', va='center', fontsize=7.2, color='#1e293b',
+            bbox=dict(boxstyle='round,pad=0.4', fc='#f8fafc', ec='#cbd5e1', lw=1))
+
     ax.set_title("Figure 1: Distributed Microservice Topology & Two-Pass Topological Blame Propagation",
                  fontsize=10.5, fontweight='bold', pad=12, color="#0f172a")
 
     out_path = os.path.join(OUTPUT_DIR, "fig1_topology_and_blame_propagation.png")
     fig.savefig(out_path, bbox_inches='tight')
     plt.close(fig)
-    print(f"Generated {out_path}")
+    print(f"Generated clean {out_path}")
 
 # -------------------------------------------------------------
 # Figure 2: End-to-End Incident Timeline & Latency Breakdown
 # -------------------------------------------------------------
 def generate_fig2_timeline():
-    fig, ax = plt.subplots(figsize=(8.5, 3.2), dpi=250)
+    fig, ax = plt.subplots(figsize=(9.0, 3.8), dpi=250)
 
-    stages = ['Fault Injected (T0)', 'Time to Detect (TTD)\n1.85 s', 'Time to Localize (TTL)\n0.73 s', 'Self-Healing (MTTR)\n0.46 s', 'Full System Recovery\n3.04 s Total']
-    times = [0, 1.85, 2.58, 3.04, 3.04]
-    colors_list = ['#b91c1c', '#f59e0b', '#3b82f6', '#10b981', '#059669']
+    # Draw timeline horizontal segments
+    ax.barh(0, 1.85, left=0, height=0.35, color='#f59e0b', label='TTD (Time to Detect: 1.85s)')
+    ax.barh(0, 0.73, left=1.85, height=0.35, color='#2563eb', label='TTL (Time to Localize: 0.73s)')
+    ax.barh(0, 0.46, left=2.58, height=0.35, color='#10b981', label='MTTR (Mean Time to Repair: 0.46s)')
 
-    # Draw timeline bar
-    ax.barh(0, 1.85, left=0, height=0.45, color='#f59e0b', label='TTD (Time to Detect: 1.85s)')
-    ax.barh(0, 0.73, left=1.85, height=0.45, color='#3b82f6', label='TTL (Time to Localize: 0.73s)')
-    ax.barh(0, 0.46, left=2.58, height=0.45, color='#10b981', label='MTTR (Mean Time to Repair: 0.46s)')
+    # Labels inside the bar segments
+    ax.text(0.925, 0, "Detection Window\nTTD = 1.85s", ha='center', va='center', color='white', fontweight='bold', fontsize=8.0)
+    ax.text(2.215, 0, "RCA Engine\nTTL = 0.73s", ha='center', va='center', color='white', fontweight='bold', fontsize=7.5)
+    ax.text(2.81, 0, "Self-Healing\n0.46s", ha='center', va='center', color='white', fontweight='bold', fontsize=7.0)
 
-    # Annotate stages
-    ax.text(0.92, 0, "1.85 s\nDetection Window", ha='center', va='center', color='white', fontweight='bold', fontsize=8.5)
-    ax.text(2.21, 0, "0.73 s\nRCA", ha='center', va='center', color='white', fontweight='bold', fontsize=8.5)
-    ax.text(2.81, 0, "0.46 s\nHeal", ha='center', va='center', color='white', fontweight='bold', fontsize=8)
+    # Event pinpoints
+    ax.scatter([0, 1.85, 2.58, 3.04], [0, 0, 0, 0], color=['#b91c1c', '#d97706', '#1d4ed8', '#047857'], s=70, zorder=5)
 
-    # Point markers
-    ax.scatter([0, 1.85, 2.58, 3.04], [0.35, 0.35, 0.35, 0.35], color=colors_list[:4], s=80, zorder=5)
-    ax.text(0, 0.5, "T0: Chaos Injected\n(DB Pool Drop)", ha='center', va='bottom', fontsize=7.8, fontweight='bold', color='#b91c1c')
-    ax.text(1.85, 0.5, "T1: Anomaly Flagged\n(Metrics/Logs spike)", ha='center', va='bottom', fontsize=7.8, fontweight='bold', color='#d97706')
-    ax.text(2.58, 0.5, "T2: Root Cause Isolated\n(inventory-service)", ha='center', va='bottom', fontsize=7.8, fontweight='bold', color='#1d4ed8')
-    ax.text(3.04, 0.5, "T3: Rollout Verified\n(HTTP 201 Restored)", ha='center', va='bottom', fontsize=7.8, fontweight='bold', color='#047857')
+    # Alternating Top & Bottom Callout Annotations (Zero overlap!)
+    # TOP CALLOUT 1: T0 at x = 0.00
+    ax.annotate('T0 (0.00s): Chaos Injected\nDB Pool Exhaustion on inventory-service',
+                xy=(0, 0.18), xytext=(0.35, 0.65),
+                arrowprops=dict(arrowstyle='->', lw=1.2, color='#b91c1c'),
+                fontsize=7.5, fontweight='bold', color='#991b1b',
+                bbox=dict(boxstyle='round,pad=0.35', fc='#fef2f2', ec='#fca5a5', lw=1.2),
+                ha='center')
 
-    ax.set_xlim(-0.3, 3.6)
-    ax.set_ylim(-0.4, 1.0)
-    ax.set_xlabel("Elapsed Time (Seconds)", fontsize=9, fontweight='bold', labelpad=6)
+    # TOP CALLOUT 2: T2 at x = 2.58
+    ax.annotate('T2 (2.58s): Root Cause Isolated\ninventory-service (Top-1 Match, 83.6%)',
+                xy=(2.58, 0.18), xytext=(2.58, 0.65),
+                arrowprops=dict(arrowstyle='->', lw=1.2, color='#1d4ed8'),
+                fontsize=7.5, fontweight='bold', color='#1e40af',
+                bbox=dict(boxstyle='round,pad=0.35', fc='#eff6ff', ec='#bfdbfe', lw=1.2),
+                ha='center')
+
+    # BOTTOM CALLOUT 1: T1 at x = 1.85
+    ax.annotate('T1 (1.85s): Anomaly Flagged\nPrometheus /ready 503 & Log Surge',
+                xy=(1.85, -0.18), xytext=(1.45, -0.65),
+                arrowprops=dict(arrowstyle='->', lw=1.2, color='#d97706'),
+                fontsize=7.5, fontweight='bold', color='#b45309',
+                bbox=dict(boxstyle='round,pad=0.35', fc='#fffbeb', ec='#fde68a', lw=1.2),
+                ha='center')
+
+    # BOTTOM CALLOUT 2: T3 at x = 3.04
+    ax.annotate('T3 (3.04s): Self-Healing Verified\nCluster Restored (HTTP 201 Confirmed)',
+                xy=(3.04, -0.18), xytext=(2.95, -0.65),
+                arrowprops=dict(arrowstyle='->', lw=1.2, color='#047857'),
+                fontsize=7.5, fontweight='bold', color='#065f46',
+                bbox=dict(boxstyle='round,pad=0.35', fc='#ecfdf5', ec='#a7f3d0', lw=1.2),
+                ha='center')
+
+    ax.set_xlim(-0.5, 3.8)
+    ax.set_ylim(-1.15, 1.15)
+    ax.set_xlabel('Elapsed Time from Fault Injection (Seconds)', fontsize=8.5, fontweight='bold', labelpad=5)
     ax.set_yticks([])
-    ax.legend(loc='upper right', frameon=True, fontsize=8, facecolor='#f8fafc', edgecolor='#cbd5e1')
+    ax.legend(loc='upper right', frameon=True, fontsize=7.5, facecolor='#f8fafc', edgecolor='#cbd5e1')
     ax.set_title("Figure 2: Empirical Incident Lifespan Timeline (TTD = 1.85s, TTL = 0.73s, MTTR = 0.46s)",
                  fontsize=10.5, fontweight='bold', pad=10, color="#0f172a")
 
     out_path = os.path.join(OUTPUT_DIR, "fig2_timing_breakdown.png")
     fig.savefig(out_path, bbox_inches='tight')
     plt.close(fig)
-    print(f"Generated {out_path}")
+    print(f"Generated clean {out_path}")
 
 # -------------------------------------------------------------
 # Figure 3: Modality Ablation Performance Comparison
@@ -149,9 +198,10 @@ def generate_fig3_ablation():
 
     # Panel B: False Positive Rate
     colors_fp = ['#ef4444', '#f87171', '#fca5a5', '#fbbf24', '#10b981']
-    bars = ax2.bar(configs, fp_rates, width=0.5, color=colors_fp)
+    bars = ax2.bar(x, fp_rates, width=0.5, color=colors_fp)
     ax2.set_ylabel('False Positive Rate (%)', fontsize=8.5, fontweight='bold')
     ax2.set_title('(b) False Positive Ingress Misattribution', fontsize=9.5, fontweight='bold', color="#0f172a")
+    ax2.set_xticks(x)
     ax2.set_xticklabels(configs, rotation=25, ha='right', fontsize=7.8)
     ax2.set_ylim(0, 40)
     ax2.grid(axis='y', linestyle='--', alpha=0.5)
@@ -216,7 +266,6 @@ def generate_fig4_scenarios():
 # Figure 5: Live UI Dashboard Screenshot / Interface Mockup
 # -------------------------------------------------------------
 def generate_fig5_ui_screenshot():
-    # Render realistic pixel-accurate dashboard UI image via PIL
     width = 1200
     height = 680
     im = Image.new("RGB", (width, height), color="#f1f5f9")
@@ -224,7 +273,6 @@ def generate_fig5_ui_screenshot():
 
     # Top Header (Dark Slate)
     draw.rectangle([(0, 0), (width, 55)], fill="#0f172a")
-    # Title
     draw.text((25, 18), "UNIVERSAL RCA & SELF-HEALING DASHBOARD", fill="#ffffff")
     draw.text((450, 20), "• Live Cluster: 5/5 UP (:3000-:3004)", fill="#38bdf8")
     draw.text((750, 20), "• Traffic: ACTIVE (1.2s)", fill="#4ade80")
@@ -320,7 +368,7 @@ def generate_fig5_ui_screenshot():
 
     out_path = os.path.join(OUTPUT_DIR, "fig5_realtime_ui_dashboard.png")
     im.save(out_path)
-    print(f"Generated {out_path}")
+    print(f"Generated clean {out_path}")
 
 # -------------------------------------------------------------
 # Figure 6: Test Suite Audit (30 Passing Test Assertions)
@@ -359,7 +407,7 @@ def generate_fig6_test_audit():
     out_path = os.path.join(OUTPUT_DIR, "fig6_test_suite_audit.png")
     fig.savefig(out_path, bbox_inches='tight')
     plt.close(fig)
-    print(f"Generated {out_path}")
+    print(f"Generated clean {out_path}")
 
 if __name__ == "__main__":
     generate_fig1_topology()
