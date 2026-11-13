@@ -203,7 +203,7 @@ def build_pdf(output_filename):
     
     # Title & Metadata
     story.append(Paragraph("Multimodal Root Cause Analysis and Autonomous Self-Healing for Distributed Microservices: An Unmanaged Topology-Agnostic Approach", title_style))
-    story.append(Paragraph("<b>Anuj Behra</b><br/>Department of Computer Science & Engineering<br/>Academic Research & Technical Specification • November 2026", author_style))
+    story.append(Paragraph("<b>Anonymous Academic Submission / Minor Project Review</b><br/>Department of Computer Science & Engineering<br/>Academic Research & Technical Specification • November 2026", author_style))
     
     # Abstract Box
     story.append(HRFlowable(width="100%", thickness=1, color=PRIMARY, spaceBefore=2, spaceAfter=6))
