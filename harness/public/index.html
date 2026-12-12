@@ -1492,9 +1492,12 @@
         es.addEventListener('cluster_healed', e => {
           const heal = JSON.parse(e.data);
           const mttr = heal.mttrSeconds ?? 0;
-          document.getElementById('rcaDiagnosisTitle').innerHTML = `Status: <span class="mono text-ok">Self-Healed (Healthy)</span>`;
+          document.getElementById('rcaDiagnosisTitle').innerHTML = `Status: <span id="rcaCulpritName" class="mono text-ok">Self-Healed (Healthy)</span>`;
           document.getElementById('rcaConfidenceBadge').innerText = `MTTR: ${mttr}s`;
           document.getElementById('causalChainDisplay').innerHTML = `<span class="chain-node">All services healthy (HTTP 200)</span>`;
+          document.getElementById('evidenceMetrics').innerText = 'Baseline reset after remediation. No active errors.';
+          document.getElementById('evidenceLogs').innerText = 'Anomalies cleared; service probes returning 200 OK.';
+          document.getElementById('evidenceTraces').innerText = 'Zero failing dependency edges.';
           refreshDemoStatus();
         });
 
@@ -1794,7 +1797,10 @@
     }
 
     async function executeSelfHealing() {
-      const culprit = document.getElementById('rcaCulpritName').innerText;
+      const rawCulprit = document.getElementById('rcaCulpritName')?.innerText || '';
+      const culprit = (!rawCulprit || /Healthy|Analyzing/i.test(rawCulprit))
+        ? document.getElementById('k8sTargetDeploy').value
+        : rawCulprit;
       const ns = document.getElementById('k8sTargetNs').value.trim() || 'default';
       const btn = document.getElementById('btnSelfHeal');
       btn.disabled = true;
@@ -1818,9 +1824,12 @@
       } catch (_) {}
 
       setTimeout(() => {
-        document.getElementById('rcaDiagnosisTitle').innerHTML = `Status: <span class="mono text-ok">Self-Healed (Healthy)</span>`;
+        document.getElementById('rcaDiagnosisTitle').innerHTML = `Status: <span id="rcaCulpritName" class="mono text-ok">Self-Healed (Healthy)</span>`;
         document.getElementById('rcaConfidenceBadge').innerText = `MTTR: ${mttr}s`;
         document.getElementById('causalChainDisplay').innerHTML = `<span class="chain-node">All services healthy (HTTP 200)</span>`;
+        document.getElementById('evidenceMetrics').innerText = 'Baseline reset after remediation. No active errors.';
+        document.getElementById('evidenceLogs').innerText = 'Anomalies cleared; service probes returning 200 OK.';
+        document.getElementById('evidenceTraces').innerText = 'Zero failing dependency edges.';
         btn.disabled = false;
         btn.innerText = 'Execute Self-Healing';
         appendLog('info', 'self-healing', `Restarted '${culprit}' successfully (MTTR ${mttr}s).`);

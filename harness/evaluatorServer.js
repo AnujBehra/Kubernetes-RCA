@@ -431,7 +431,7 @@ function createEvaluatorServer({
 
       res.json({
         success: true,
-        mode: useLocal ? 'local-cluster' : (snapshot.mode || connector.connectionMode || 'kubernetes'),
+        mode: useLocal ? 'local-cluster' : (connector.connectionMode || 'kubernetes'),
         message: `Self-healing action '${result.action}' executed successfully on '${result.service || 'all'}'`,
         result
       });
