@@ -18,7 +18,7 @@ const { LocalClusterManager } = require('./lib/localClusterManager');
  * or the built-in live 5-service local HTTP cluster.
  */
 function createEvaluatorServer({
-  port = 8080,
+  port = 8081,
   namespace = 'rca-microservices',
   kubeconfig = null,
   context = null,
@@ -539,7 +539,7 @@ function createEvaluatorServer({
 
 // Direct execution entrypoint
 if (require.main === module) {
-  const PORT = parseInt(process.env.HARNESS_PORT || '8080', 10);
+  const PORT = parseInt(process.env.HARNESS_PORT || '8081', 10);
   const NAMESPACE = process.env.TARGET_NAMESPACE || 'rca-microservices';
   const { app } = createEvaluatorServer({ port: PORT, namespace: NAMESPACE });
 

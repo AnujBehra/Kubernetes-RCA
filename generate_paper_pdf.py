@@ -425,7 +425,7 @@ def build_pdf(output_filename):
         body_style
     ))
     story.append(Paragraph(
-        "<b>Examiner Presentation Script:</b> (1) Run 'npm run demo' in rca-microservices; open http://localhost:8080. "
+        "<b>Examiner Presentation Script:</b> (1) Run 'npm run demo' in rca-microservices; open http://localhost:8081. "
         "(2) Show baseline health: 5/5 services UP with 0.0% error rate. "
         "(3) Inject db-failure on inventory-service; observe live orders failing immediately. "
         "(4) Click 'Run RCA Analysis'; show that inventory-service is correctly isolated with causal chain api-gateway -> order-service -> inventory-service. "

@@ -17,7 +17,7 @@ The project has two integrated execution modes backed by the same observability 
      - `inventory-service` (`:3003`): Product & stock reservation store.
      - `payment-service` (`:3004`): Payment processing (`POST /payments`).
    - All 5 services run the shared telemetry stack (`shared/src/`): Prometheus `/metrics`, `/health`, `/ready`, Pino JSON logs, W3C `traceparent` headers, and protected `/api/faults` chaos middleware.
-   - The RCA Evaluator Server (`harness/evaluatorServer.js`) listens on `http://localhost:8080` and serves the plain web control panel at `/`.
+   - The RCA Evaluator Server (`harness/evaluatorServer.js`) listens on `http://localhost:8081` and serves the plain web control panel at `/`.
 
 2. **Universal Arbitrary Kubernetes Mode (`UnmanagedConnector`)**:
    - Connects to any external Kubernetes namespace via `harness/lib/unmanagedConnector.js` + `harness/lib/k8sDiscovery.js` (`kubectl`) without modifying target app source code.
@@ -33,7 +33,7 @@ npm run demo
 
 Then open in a browser:
 ```text
-http://localhost:8080
+http://localhost:8081
 ```
 
 > **Note**: Background order traffic (`api-gateway -> order-service -> user/inventory -> payment`) starts automatically every 1.2s so Prometheus counters, error rates, p95 latency, and live Pino logs update in real time.
@@ -43,7 +43,7 @@ http://localhost:8080
 ## 3. 3-Minute Live Demo Script in Front of the Examiner
 
 ### Step 1: Show Baseline Healthy System (~30s)
-1. Open `http://localhost:8080`. Point out the live header status bar showing `Live Cluster (5/5 UP :3000-:3004)` and increasing `OK` requests at `0.0%` error rate.
+1. Open `http://localhost:8081`. Point out the live header status bar showing `Live Cluster (5/5 UP :3000-:3004)` and increasing `OK` requests at `0.0%` error rate.
 2. Open **Services & Health** tab to show all 5 services reporting `/health (200)` and `/ready (200)`.
 3. Open **Metrics & Logs** tab to show live JSON logs emitted by the 5 processes.
 4. *(Optional)* Open **Order Workflow** tab and click **Execute Order Workflow** to show an end-to-end HTTP `201` Saga trace across all 5 steps.
@@ -117,7 +117,7 @@ It implements a complete **Flight Reservation & Booking System** with 5 microser
    *(Or for real Minikube: `kubectl apply -f ./k8s/` in namespace `flight-system`)*
 
 2. **Open the RCA Dashboard:**
-   Navigate to **http://localhost:8080** and open the **Universal RCA & Live Demo** tab.
+   Navigate to **http://localhost:8081** and open the **Universal RCA & Live Demo** tab.
 
 3. **Auto-Discover the Unmanaged App:**
    - In **Kubernetes Namespace**, type: `flight-system`

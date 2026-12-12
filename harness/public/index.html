@@ -777,7 +777,7 @@
             <h2 class="panel-title">Universal Kubernetes RCA &amp; Benchmark (Any App)</h2>
             <p class="subtitle">Connect to any namespace without modifying target application code.</p>
           </div>
-          <span class="tag">Referee API: :8080</span>
+          <span class="tag">Referee API: :8081</span>
         </div>
 
         <div class="grid-3 form-group">
@@ -930,7 +930,7 @@
   <script>
     const HARNESS_API = (window.location.origin && window.location.origin.startsWith('http'))
       ? window.location.origin
-      : 'http://localhost:8080';
+      : 'http://localhost:8081';
 
     const activeFaults = {
       highCpu: false,
@@ -1046,7 +1046,7 @@
             }
           });
         } else {
-          document.getElementById('connectionModeText').innerText = 'Live Referee (:8080, Cluster Stopped)';
+          document.getElementById('connectionModeText').innerText = 'Live Referee (:8081, Cluster Stopped)';
           startBtn.classList.remove('hidden');
           trafficBtn.classList.add('hidden');
           strip.classList.add('hidden');
@@ -1426,7 +1426,7 @@
         const res = await fetch(`${HARNESS_API}/health`);
         if (res.ok) {
           liveBackendOnline = true;
-          document.getElementById('connectionModeText').innerText = 'Live Referee (:8080)';
+          document.getElementById('connectionModeText').innerText = 'Live Referee (:8081)';
           await refreshDemoStatus();
           connectSSE();
           return true;

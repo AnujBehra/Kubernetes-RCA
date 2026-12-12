@@ -4,7 +4,7 @@ const { LocalClusterManager, SERVICES } = require('./lib/localClusterManager');
 const { createEvaluatorServer } = require('./evaluatorServer');
 
 async function startLiveDemo({
-  port = parseInt(process.env.HARNESS_PORT || '8080', 10),
+  port = parseInt(process.env.HARNESS_PORT || '8081', 10),
   trafficIntervalMs = parseInt(process.env.DEMO_TRAFFIC_MS || '1200', 10),
   adminToken = process.env.CHAOS_ADMIN_TOKEN || 'rca-chaos-token'
 } = {}) {

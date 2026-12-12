@@ -23,7 +23,7 @@ function parseArg(flag, defaultVal) {
 const namespace = parseArg('--namespace', process.env.TARGET_NAMESPACE || 'rca-microservices');
 const kubeconfig = parseArg('--kubeconfig', null);
 const context = parseArg('--context', null);
-const port = parseInt(parseArg('--port', '8080'), 10);
+const port = parseInt(parseArg('--port', '8081'), 10);
 
 async function main() {
   switch (command) {
@@ -45,7 +45,7 @@ async function main() {
       const chaos = new UniversalChaos(namespace);
       const res = await chaos.injectFault({ targetService: service, faultType: fault });
       console.log('Ground Truth Registered:', JSON.stringify(res, null, 2));
-      console.log('\nNow stream telemetry into your RCA engine and POST diagnosis to http://localhost:8080/api/rca-prediction');
+      console.log('\nNow stream telemetry into your RCA engine and POST diagnosis to http://localhost:8081/api/rca-prediction');
       break;
     }
 
@@ -255,7 +255,7 @@ Commands:
                    Usage: node harness/cli.js restore --namespace <ns>
 
   server           Start the real-time scoring referee server
-                   Usage: node harness/cli.js server --port 8080 --namespace <ns>
+                   Usage: node harness/cli.js server --port 8081 --namespace <ns>
 
   snapshot         Harvest full multimodal telemetry snapshot for unmanaged workloads
                    Usage: node harness/cli.js snapshot --namespace <ns> [--kubeconfig <path>]

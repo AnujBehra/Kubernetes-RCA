@@ -33,7 +33,7 @@ node "$HARNESS_DIR/cli.js" discover --namespace "$TARGET_NS"
 read -p "Enter your app's Gateway / Ingress URL (e.g. http://localhost:8080) [optional]: " APP_URL
 
 # 4. Prompt for Port of Evaluation Referee Server
-REFEREE_PORT="${REFEREE_PORT:-8080}"
+REFEREE_PORT="${REFEREE_PORT:-8081}"
 
 echo ""
 echo "======================================================================"

@@ -592,7 +592,7 @@ It enables researchers to evaluate and score **any external AI/ML Root Cause Ana
 4. **Universal Log Harvester** ([`harness/lib/logHarvester.js`](file:///Users/anujbehra/.gemini/antigravity/scratch/rca-microservices/harness/lib/logHarvester.js)):
    Continuously scrapes container `stdout`/`stderr` across all pods in target namespace and classifies anomalies.
 5. **Real-Time Evaluation Referee Server** ([`harness/evaluatorServer.js`](file:///Users/anujbehra/.gemini/antigravity/scratch/rca-microservices/harness/evaluatorServer.js)):
-   Listens on port `8080`. External RCA engines query `/api/unmanaged/snapshot` and POST their live diagnosis to `POST /api/rca-prediction`. The referee scores accuracy against the ground truth and computes academic metrics.
+   Listens on port `8081`. External RCA engines query `/api/unmanaged/snapshot` and POST their live diagnosis to `POST /api/rca-prediction`. The referee scores accuracy against the ground truth and computes academic metrics.
 6. **Academic Scoring Engine** ([`harness/lib/evaluationMetrics.js`](file:///Users/anujbehra/.gemini/antigravity/scratch/rca-microservices/harness/lib/evaluationMetrics.js)):
    Computes **Top-1 Accuracy**, **Top-3 Accuracy**, **Top-5 Accuracy**, **Time to Detect (TTD)**, **Time to Localize (TTL)**, and **Mean Time to Recover (MTTR)**. Generates Markdown and JSON benchmark tables.
 
@@ -600,7 +600,7 @@ It enables researchers to evaluate and score **any external AI/ML Root Cause Ana
 
 ```bash
 # 1. Start the Evaluation Referee Daemon (Targeting any custom namespace)
-node harness/cli.js server --port 8080 --namespace <your-target-namespace>
+node harness/cli.js server --port 8081 --namespace <your-target-namespace>
 
 # 2. Discover services running in that namespace
 node harness/cli.js discover --namespace <your-target-namespace>
@@ -609,7 +609,7 @@ node harness/cli.js discover --namespace <your-target-namespace>
 node harness/cli.js inject --namespace <your-target-namespace> --service cartservice --fault pod-kill
 
 # 4. Have your AI/RCA framework stream metrics/traces and POST its prediction:
-curl -X POST http://localhost:8080/api/rca-prediction \
+curl -X POST http://localhost:8081/api/rca-prediction \
   -H "Content-Type: application/json" \
   -d '{
     "rootCauseService": "cartservice",
@@ -621,7 +621,7 @@ curl -X POST http://localhost:8080/api/rca-prediction \
   }'
 
 # 5. Fetch live academic benchmark report:
-curl http://localhost:8080/api/benchmark/report?format=markdown
+curl http://localhost:8081/api/benchmark/report?format=markdown
 
 # 6. Restore the cluster to healthy baseline:
 node harness/cli.js restore --namespace <your-target-namespace>
@@ -633,19 +633,19 @@ If your target application does not have OpenTelemetry or custom logging librari
 
 1. **Connect to Namespace**:
    ```bash
-   curl -X POST http://localhost:8080/api/unmanaged/connect \
+   curl -X POST http://localhost:8081/api/unmanaged/connect \
      -H "Content-Type: application/json" \
      -d '{"namespace": "my-production-app"}'
    ```
 
 2. **Pull Multimodal Snapshot (Metrics + Logs + Events + Inferred Graph)**:
    ```bash
-   curl http://localhost:8080/api/unmanaged/snapshot?namespace=my-production-app
+   curl http://localhost:8081/api/unmanaged/snapshot?namespace=my-production-app
    ```
 
 3. **Stream Anomaly Logs Only**:
    ```bash
-   curl "http://localhost:8080/api/unmanaged/logs?anomalyOnly=true&limit=50"
+   curl "http://localhost:8081/api/unmanaged/logs?anomalyOnly=true&limit=50"
    ```
 
 4. **Python RCA Framework Integration Example**:
@@ -653,7 +653,7 @@ If your target application does not have OpenTelemetry or custom logging librari
    import requests
    import time
 
-   REFEREE_URL = "http://localhost:8080"
+   REFEREE_URL = "http://localhost:8081"
    NAMESPACE = "my-custom-app"
 
    # 1. Fetch current multimodal telemetry snapshot
