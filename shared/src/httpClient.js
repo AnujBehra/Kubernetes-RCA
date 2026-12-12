@@ -24,6 +24,7 @@ function createHttpClient({ baseURL, targetService, timeout = 5000 }) {
   const client = axios.create({
     baseURL,
     timeout,
+    proxy: false,
     headers: {
       'Content-Type': 'application/json',
       'Accept': 'application/json'

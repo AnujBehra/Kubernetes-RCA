@@ -1,11 +1,12 @@
 'use strict';
 
-const { execSync, spawn } = require('child_process');
+const fs = require('fs');
+const { execSync } = require('child_process');
 
 /**
- * Universal Multi-Pod Log Streamer and Real-Time Anomaly Harvester.
- * Works with ANY arbitrary Kubernetes application without requiring OTel or Pino.
- * Intercepts stdout/stderr across all pods in a namespace and extracts semantic signals.
+ * Universal Multi-Source Log Streamer and Real-Time Anomaly Harvester.
+ * Works with ANY arbitrary Kubernetes, Docker, HTTP, or local log-file application
+ * without requiring OpenTelemetry or Pino instrumentation inside target apps.
  */
 class LogHarvester {
   constructor({ namespace = 'default', kubeconfig = null, context = null, bufferLimit = 500 } = {}) {
@@ -17,16 +18,17 @@ class LogHarvester {
     this.streamingProcesses = new Map();
     this.isStreaming = false;
 
-    // Common error signatures across tech stacks (Java, Python, Go, Node, Rust, C#, DBs)
+    // Multi-stack error signatures (Node, Java, Python, Go, Rust, C#, PostgreSQL/Redis)
     this.anomalyPatterns = [
-      /\b(FATAL|CRITICAL|ERROR|ERR|PANIC)\b/i,
-      /\b(Exception|StackTrace|Traceback|NullPointerException|Segmentation fault)\b/i,
-      /\b(ECONNREFUSED|ETIMEDOUT|ECONNRESET|EHOSTUNREACH)\b/i,
+      /\b(FATAL|CRITICAL|ERROR|ERR|PANIC|SEVERE)\b/i,
+      /\b(Exception|StackTrace|Traceback|NullPointerException|Segmentation fault|UnhandledPromiseRejection)\b/i,
+      /\b(ECONNREFUSED|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENOTFOUND)\b/i,
       /\b(timeout|timed\s*out|deadline\s*exceeded)\b/i,
-      /\b(out\s*of\s*memory|oom|killed|heap\s*dump)\b/i,
-      /\b(connection\s*refused|broken\s*pipe|bad\s*gateway|service\s*unavailable)\b/i,
+      /\b(out\s*of\s*memory|oom|killed|heap\s*dump|CrashLoopBackOff)\b/i,
+      /\b(connection\s*refused|broken\s*pipe|bad\s*gateway|service\s*unavailable|circuit.*open)\b/i,
       /\b(HTTP\s*(?:499|500|502|503|504))\b/i,
-      /\b(database\s*(?:error|down|refused|deadlock))\b/i
+      /\b(database\s*(?:error|down|refused|deadlock|timeout)|DB_CONNECTION_ERROR)\b/i,
+      /\b(PAYMENT_FAILED|payment.*declined|INVENTORY_FAILED|Injected Fault)\b/i
     ];
   }
 
@@ -45,21 +47,9 @@ class LogHarvester {
    * Parse a single raw log line into a structured entry with anomaly detection.
    */
   parseLine(rawLine, podName, serviceName) {
-    const cleanLine = rawLine.trim();
+    const cleanLine = String(rawLine || '').trim();
     if (!cleanLine) return null;
 
-    let isAnomaly = false;
-    let detectedPattern = null;
-
-    for (const pattern of this.anomalyPatterns) {
-      if (pattern.test(cleanLine)) {
-        isAnomaly = true;
-        detectedPattern = pattern.source;
-        break;
-      }
-    }
-
-    // Attempt JSON parsing if the unmanaged app emits JSON
     let parsedJson = null;
     try {
       if (cleanLine.startsWith('{') && cleanLine.endsWith('}')) {
@@ -67,14 +57,40 @@ class LogHarvester {
       }
     } catch (_) {}
 
+    const textToInspect = parsedJson
+      ? `${parsedJson.level || ''} ${parsedJson.msg || parsedJson.message || ''} ${parsedJson.err || ''} ${parsedJson.error || ''} ${cleanLine}`
+      : cleanLine;
+
+    let isAnomaly = false;
+    let detectedPattern = null;
+
+    for (const pattern of this.anomalyPatterns) {
+      if (pattern.test(textToInspect)) {
+        isAnomaly = true;
+        detectedPattern = pattern.source;
+        break;
+      }
+    }
+
+    if (parsedJson && (
+      ['error', 'fatal', 'warn'].includes(String(parsedJson.level || '').toLowerCase()) ||
+      Number(parsedJson.statusCode) >= 500
+    )) {
+      isAnomaly = true;
+    }
+
+    const message = (parsedJson && (parsedJson.message || parsedJson.msg)) || cleanLine;
+
     const entry = {
       id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-      timestamp: (parsedJson && parsedJson.timestamp) || (parsedJson && parsedJson.time) || new Date().toISOString(),
+      timestamp: (parsedJson && (parsedJson.timestamp || parsedJson.time)) || new Date().toISOString(),
       namespace: this.namespace,
-      serviceName: serviceName || podName.split('-')[0] || 'unknown',
-      podName,
-      level: isAnomaly ? 'ERROR' : ((parsedJson && parsedJson.level) || 'INFO'),
-      message: (parsedJson && (parsedJson.message || parsedJson.msg)) || cleanLine,
+      serviceName: serviceName || (podName ? podName.split('-')[0] : 'unknown'),
+      service: serviceName || (podName ? podName.split('-')[0] : 'unknown'),
+      podName: podName || serviceName || 'unknown',
+      level: isAnomaly ? 'ERROR' : (String(parsedJson?.level || 'INFO').toUpperCase()),
+      message,
+      line: message,
       isAnomaly,
       patternMatch: detectedPattern,
       raw: cleanLine
@@ -89,22 +105,19 @@ class LogHarvester {
   }
 
   /**
-   * Snapshot recent logs for all pods in the namespace.
-   * Useful when streaming is not active or for instant inspection.
-   * @param {number} tailLines - Number of lines per container
+   * Snapshot recent logs for all pods in a Kubernetes namespace.
    */
   async fetchRecentLogs(tailLines = 50) {
     try {
-      // Get all pods in namespace
       const args = this._buildCommandArgs(['get', 'pods', '-o', 'jsonpath={.items[*].metadata.name}']);
-      const stdout = execSync(`kubectl ${args.join(' ')}`, { encoding: 'utf-8', timeout: 5000 });
+      const stdout = execSync(`kubectl ${args.join(' ')}`, { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'ignore'], timeout: 5000 });
       const podNames = stdout.trim().split(/\s+/).filter(Boolean);
 
       const entries = [];
       for (const pod of podNames) {
         try {
           const logArgs = this._buildCommandArgs(['logs', pod, '--tail', String(tailLines), '--all-containers=true']);
-          const rawLogs = execSync(`kubectl ${logArgs.join(' ')}`, { encoding: 'utf-8', timeout: 5000 });
+          const rawLogs = execSync(`kubectl ${logArgs.join(' ')}`, { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'ignore'], timeout: 5000 });
           const lines = rawLogs.split('\n');
           const serviceName = pod.replace(/-[a-z0-9]+-[a-z0-9]+$/, '').replace(/-[0-9]+$/, '');
 
@@ -116,7 +129,47 @@ class LogHarvester {
       }
 
       return entries;
-    } catch (err) {
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /**
+   * Harvest recent logs from a Docker container via `docker logs`.
+   */
+  fetchDockerLogs(containerName, serviceName, tailLines = 50) {
+    try {
+      const rawLogs = execSync(`docker logs --tail ${tailLines} ${containerName}`, {
+        encoding: 'utf-8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+        timeout: 4000
+      });
+      const entries = [];
+      rawLogs.split('\n').forEach(line => {
+        const parsed = this.parseLine(line, containerName, serviceName || containerName);
+        if (parsed) entries.push(parsed);
+      });
+      return entries;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /**
+   * Harvest recent lines from a local log file for non-containerized services.
+   */
+  fetchFileLogs(filePath, serviceName, tailLines = 50) {
+    try {
+      if (!filePath || !fs.existsSync(filePath)) return [];
+      const content = fs.readFileSync(filePath, 'utf-8');
+      const lines = content.split('\n').slice(-tailLines);
+      const entries = [];
+      lines.forEach(line => {
+        const parsed = this.parseLine(line, serviceName, serviceName);
+        if (parsed) entries.push(parsed);
+      });
+      return entries;
+    } catch (_) {
       return [];
     }
   }
@@ -127,7 +180,7 @@ class LogHarvester {
   getLogs({ serviceName, anomalyOnly = false, limit = 100 } = {}) {
     let result = this.logBuffer;
     if (serviceName) {
-      result = result.filter(l => l.serviceName.toLowerCase() === serviceName.toLowerCase());
+      result = result.filter(l => (l.serviceName || '').toLowerCase() === serviceName.toLowerCase());
     }
     if (anomalyOnly) {
       result = result.filter(l => l.isAnomaly);
@@ -135,9 +188,6 @@ class LogHarvester {
     return result.slice(0, limit);
   }
 
-  /**
-   * Clear in-memory log buffer.
-   */
   clearBuffer() {
     this.logBuffer.length = 0;
   }

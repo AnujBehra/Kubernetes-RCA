@@ -4,25 +4,25 @@ const { execSync } = require('child_process');
 
 const UNMANAGED_CATALOG = {
   'flight-system': [
-    { name: 'flight-gateway', port: 5500 },
-    { name: 'flight-search', port: 5501 },
-    { name: 'flight-booking', port: 5502 },
-    { name: 'passenger-service', port: 5503 },
-    { name: 'airline-payment', port: 5504 }
+    { name: 'flight-gateway', port: 5500, env: { FLIGHT_SEARCH_URL: 'http://flight-search:5501', FLIGHT_BOOKING_URL: 'http://flight-booking:5502' } },
+    { name: 'flight-search', port: 5501, env: {} },
+    { name: 'flight-booking', port: 5502, env: { PASSENGER_SERVICE_URL: 'http://passenger-service:5503', AIRLINE_PAYMENT_URL: 'http://airline-payment:5504' } },
+    { name: 'passenger-service', port: 5503, env: {} },
+    { name: 'airline-payment', port: 5504, env: {} }
   ],
   'sample-unmanaged-app': [
-    { name: 'flight-gateway', port: 5500 },
-    { name: 'flight-search', port: 5501 },
-    { name: 'flight-booking', port: 5502 },
-    { name: 'passenger-service', port: 5503 },
-    { name: 'airline-payment', port: 5504 }
+    { name: 'flight-gateway', port: 5500, env: { FLIGHT_SEARCH_URL: 'http://flight-search:5501', FLIGHT_BOOKING_URL: 'http://flight-booking:5502' } },
+    { name: 'flight-search', port: 5501, env: {} },
+    { name: 'flight-booking', port: 5502, env: { PASSENGER_SERVICE_URL: 'http://passenger-service:5503', AIRLINE_PAYMENT_URL: 'http://airline-payment:5504' } },
+    { name: 'passenger-service', port: 5503, env: {} },
+    { name: 'airline-payment', port: 5504, env: {} }
   ]
 };
 
 /**
  * Universal Kubernetes Topology and Workload Discovery Engine.
  * Introspects ANY arbitrary Kubernetes namespace to map services, deployments,
- * pods, endpoints, and containers without requiring application-specific code.
+ * pods, container statuses, environment variables, and ConfigMaps without modifying target code.
  */
 class K8sDiscovery {
   constructor(namespace = 'rca-microservices', { kubeconfig = null, context = null } = {}) {
@@ -45,7 +45,7 @@ class K8sDiscovery {
 
   /**
    * Run a kubectl command safely and parse JSON output.
-   * @param {string} resourceType 
+   * @param {string} resourceType
    */
   _kubectlGetJson(resourceType) {
     try {
@@ -60,9 +60,37 @@ class K8sDiscovery {
         timeout: 10000
       });
       return JSON.parse(stdout);
-    } catch (err) {
+    } catch (_) {
       return { items: [] };
     }
+  }
+
+  /**
+   * Resolve container environment variables (including ConfigMap references).
+   */
+  _extractContainerEnv(container, configMapMap) {
+    const resolved = {};
+
+    (container.envFrom || []).forEach(ef => {
+      const cmName = ef.configMapRef?.name;
+      if (cmName && configMapMap.has(cmName)) {
+        Object.assign(resolved, configMapMap.get(cmName));
+      }
+    });
+
+    (container.env || []).forEach(e => {
+      if (e.value !== undefined) {
+        resolved[e.name] = String(e.value);
+      } else if (e.valueFrom?.configMapKeyRef) {
+        const { name, key } = e.valueFrom.configMapKeyRef;
+        const cmData = configMapMap.get(name);
+        if (cmData && cmData[key] !== undefined) {
+          resolved[e.name] = String(cmData[key]);
+        }
+      }
+    });
+
+    return resolved;
   }
 
   /**
@@ -72,40 +100,66 @@ class K8sDiscovery {
     const deploymentsData = this._kubectlGetJson('deployments');
     const servicesData = this._kubectlGetJson('services');
     const podsData = this._kubectlGetJson('pods');
+    const configMapsData = this._kubectlGetJson('configmaps');
+
+    const configMapMap = new Map();
+    (configMapsData.items || []).forEach(cm => {
+      if (cm.metadata?.name && cm.data) {
+        configMapMap.set(cm.metadata.name, cm.data);
+      }
+    });
 
     const deployments = (deploymentsData.items || []).map(d => ({
       name: d.metadata.name,
-      replicas: d.status.replicas || 0,
-      readyReplicas: d.status.readyReplicas || 0,
-      labels: d.metadata.labels || {},
-      containers: (d.spec.template.spec.containers || []).map(c => ({
+      replicas: d.status?.replicas || 0,
+      readyReplicas: d.status?.readyReplicas || 0,
+      labels: d.metadata?.labels || {},
+      containers: (d.spec?.template?.spec?.containers || []).map(c => ({
         name: c.name,
         image: c.image,
-        ports: (c.ports || []).map(p => p.containerPort)
+        ports: (c.ports || []).map(p => p.containerPort),
+        env: this._extractContainerEnv(c, configMapMap)
       }))
     }));
 
     const services = (servicesData.items || []).map(s => ({
       name: s.metadata.name,
-      type: s.spec.type,
-      clusterIP: s.spec.clusterIP,
-      ports: (s.spec.ports || []).map(p => ({
+      type: s.spec?.type,
+      clusterIP: s.spec?.clusterIP,
+      ports: (s.spec?.ports || []).map(p => ({
         port: p.port,
         targetPort: p.targetPort,
         nodePort: p.nodePort,
         name: p.name
       })),
-      selector: s.spec.selector || {}
+      selector: s.spec?.selector || {}
     }));
 
-    const pods = (podsData.items || []).map(p => ({
-      name: p.metadata.name,
-      phase: p.status.phase,
-      podIP: p.status.podIP,
-      nodeName: p.spec.nodeName,
-      labels: p.metadata.labels || {},
-      restartCount: (p.status.containerStatuses || []).reduce((acc, c) => acc + (c.restartCount || 0), 0)
-    }));
+    const pods = (podsData.items || []).map(p => {
+      const containerStatuses = (p.status?.containerStatuses || []).map(c => ({
+        name: c.name,
+        ready: Boolean(c.ready),
+        restartCount: c.restartCount || 0,
+        waitingReason: c.state?.waiting?.reason || null,
+        waitingMessage: c.state?.waiting?.message || null,
+        terminatedReason: c.lastState?.terminated?.reason || c.state?.terminated?.reason || null
+      }));
+
+      const allReady = containerStatuses.length > 0
+        ? containerStatuses.every(c => c.ready)
+        : p.status?.phase === 'Running';
+
+      return {
+        name: p.metadata.name,
+        phase: p.status?.phase || 'Unknown',
+        ready: allReady,
+        podIP: p.status?.podIP,
+        nodeName: p.spec?.nodeName,
+        labels: p.metadata?.labels || {},
+        restartCount: containerStatuses.reduce((acc, c) => acc + c.restartCount, 0),
+        containerStatuses
+      };
+    });
 
     if (deployments.length === 0 && UNMANAGED_CATALOG[this.namespace]) {
       const catalog = UNMANAGED_CATALOG[this.namespace];
@@ -120,7 +174,7 @@ class K8sDiscovery {
           replicas: 1,
           readyReplicas: 1,
           labels: { app: s.name },
-          containers: [{ name: s.name, image: 'node:20-alpine', ports: [s.port] }]
+          containers: [{ name: s.name, image: 'node:20-alpine', ports: [s.port], env: s.env || {} }]
         })),
         services: catalog.map(s => ({
           name: s.name,
@@ -132,10 +186,12 @@ class K8sDiscovery {
         pods: catalog.map(s => ({
           name: `${s.name}-live`,
           phase: 'Running',
+          ready: true,
           podIP: '127.0.0.1',
           nodeName: 'localhost',
           labels: { app: s.name },
-          restartCount: 0
+          restartCount: 0,
+          containerStatuses: []
         }))
       };
     }
@@ -157,9 +213,9 @@ class K8sDiscovery {
    */
   async getCandidateTargets() {
     const topology = await this.discoverTopology();
-    // Exclude database infrastructure, observability (postgres, jaeger, prometheus) if desired
     return topology.deployments.map(d => d.name);
   }
 }
 
 module.exports = K8sDiscovery;
+module.exports.UNMANAGED_CATALOG = UNMANAGED_CATALOG;

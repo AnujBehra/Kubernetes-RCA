@@ -34,7 +34,7 @@ function createEvaluatorServer({
   const chaos = connector.chaos;
   const metrics = new EvaluationMetrics();
   const rcaEngine = new MultimodalRcaEngine();
-  const selfHealing = new SelfHealingEngine({ namespace, kubeconfig, context, chaos });
+  const selfHealing = new SelfHealingEngine({ namespace, kubeconfig, context, chaos, connector });
   const localCluster = providedLocalCluster || new LocalClusterManager({ adminToken });
 
   let autoPilotInterval = null;
@@ -42,6 +42,12 @@ function createEvaluatorServer({
   let localActiveChaos = null;
 
   function isLocalMode(targetNs) {
+    if (targetNs && (targetNs === 'local-cluster' || targetNs === 'rca-microservices')) {
+      return localCluster.isRunning();
+    }
+    if (connector.registeredTargets.size > 0) {
+      return false;
+    }
     const ns = targetNs || connector.namespace || discovery.namespace;
     return localCluster.isRunning() && (!ns || ns === 'local-cluster' || ns === 'rca-microservices');
   }
@@ -94,16 +100,21 @@ function createEvaluatorServer({
     res.json({ status: 'UP', service: 'rca-benchmark-referee', targetNamespace: discovery.namespace, timestamp: new Date().toISOString() });
   });
 
-  // 2. Discover Kubernetes topology of ANY target namespace (or active local cluster)
+  // 2. Discover topology of ANY target project or Kubernetes namespace (or active local cluster)
   app.get('/api/k8s/topology', async (req, res) => {
     const ns = req.query.namespace || discovery.namespace;
-    discovery.setNamespace(ns);
     if (isLocalMode(ns)) {
+      discovery.setNamespace(ns);
       const snapshot = await localCluster.collectMultimodalSnapshot();
       return res.json({ success: true, mode: 'local-cluster', data: snapshot.topology });
     }
-    const topology = await discovery.discoverTopology();
-    return res.json({ success: true, mode: 'kubernetes', data: topology });
+    if (connector.registeredTargets.size > 0 && (!req.query.namespace || req.query.namespace === connector.namespace)) {
+      const snapshot = await connector.getMultimodalSnapshot();
+      return res.json({ success: true, mode: connector.connectionMode, data: snapshot.topology });
+    }
+    discovery.setNamespace(ns);
+    const snapshot = await connector.getMultimodalSnapshot();
+    return res.json({ success: true, mode: connector.connectionMode || 'kubernetes', data: snapshot.topology });
   });
 
   // ── BUILT-IN LIVE 5-SERVICE HTTP DEMO ENDPOINTS ──────────────────────────────
@@ -204,68 +215,137 @@ function createEvaluatorServer({
 
   // ── UNMANAGED PROJECT ADAPTER ENDPOINTS ──────────────────────────────────────
 
-  // Configure connection to an unmanaged project (namespace, kubeconfig, cluster context)
+  // Configure connection to ANY unmanaged project (HTTP URLs/ports, Docker/Compose, K8s namespace, or manifest)
   app.post('/api/unmanaged/connect', async (req, res) => {
-    const { namespace: targetNs, kubeconfig, context } = req.body || {};
-    if (targetNs) connector.setNamespace(targetNs);
-    if (kubeconfig) connector.setKubeconfig(kubeconfig);
-    if (context) connector.context = context;
+    try {
+      const body = req.body || {};
+      const {
+        mode = 'auto',
+        namespace: targetNs,
+        kubeconfig: reqKubeconfig,
+        context: reqContext,
+        targets,
+        urls,
+        ports,
+        dependencies,
+        projectPath,
+        composePath,
+        manifestPath
+      } = body;
 
-    if (isLocalMode(targetNs)) {
-      const snapshot = await localCluster.collectMultimodalSnapshot();
-      broadcastSSE('unmanaged_connected', { namespace: 'local-cluster', topology: snapshot.topology });
+      const hasArbitraryTargets = Boolean(targets || urls || ports || projectPath || composePath || manifestPath || mode === 'docker' || mode === 'http' || mode === 'compose');
+
+      if (!hasArbitraryTargets && isLocalMode(targetNs)) {
+        connector.registeredTargets.clear();
+        connector.setNamespace(targetNs || 'local-cluster');
+        const snapshot = await localCluster.collectMultimodalSnapshot();
+        broadcastSSE('unmanaged_connected', { namespace: 'local-cluster', topology: snapshot.topology });
+        return res.json({
+          success: true,
+          mode: 'local-cluster',
+          message: `Connected to live 5-service local HTTP cluster (${snapshot.topology.deployments.length} services running on :3000-:3004)`,
+          connectedNamespace: 'local-cluster',
+          discoveredServices: snapshot.topology.deployments.map(d => d.name),
+          podCount: snapshot.topology.podCount,
+          inferredDependencies: snapshot.topology.inferredDependencies,
+          topology: snapshot.topology
+        });
+      }
+
+      const result = await connector.connect({
+        mode,
+        namespace: targetNs || (hasArbitraryTargets ? 'unmanaged-app' : connector.namespace),
+        kubeconfig: reqKubeconfig,
+        context: reqContext,
+        targets,
+        urls,
+        ports,
+        dependencies,
+        projectPath,
+        composePath,
+        manifestPath
+      });
+      selfHealing.setNamespace(connector.namespace);
+
+      broadcastSSE('unmanaged_connected', {
+        namespace: result.connectedNamespace,
+        mode: result.mode,
+        topology: result.topology
+      });
+
       return res.json({
         success: true,
-        mode: 'local-cluster',
-        message: `Connected to live 5-service local HTTP cluster (${snapshot.topology.deployments.length} services running on :3000-:3004)`,
-        connectedNamespace: 'local-cluster',
-        discoveredServices: snapshot.topology.deployments.map(d => d.name),
-        podCount: snapshot.topology.podCount
+        mode: result.mode,
+        message: `Connected to arbitrary project '${result.connectedNamespace}' (${result.discoveredServices.length} services via ${result.mode})`,
+        connectedNamespace: result.connectedNamespace,
+        discoveredServices: result.discoveredServices,
+        podCount: result.topology?.podCount || result.discoveredServices.length,
+        inferredDependencies: result.topology?.inferredDependencies || [],
+        targets: connector.getRegisteredTargets(),
+        topology: result.topology
       });
+    } catch (err) {
+      return res.status(400).json({ success: false, error: err.message });
     }
+  });
 
-    const topology = await connector.discovery.discoverTopology();
-    broadcastSSE('unmanaged_connected', { namespace: connector.namespace, topology });
+  // Disconnect custom arbitrary project and revert to built-in cluster or Kubernetes default
+  app.post('/api/unmanaged/disconnect', async (req, res) => {
+    connector.registeredTargets.clear();
+    connector.explicitDependencies = [];
+    connector.connectionMode = 'auto';
+    connector.setNamespace('rca-microservices');
+    return res.json({ success: true, message: 'Cleared custom unmanaged target registry' });
+  });
 
-    return res.json({
-      success: true,
-      mode: 'kubernetes',
-      message: `Connected to unmanaged project in namespace '${connector.namespace}'`,
-      connectedNamespace: connector.namespace,
-      discoveredServices: topology.deployments.map(d => d.name),
-      podCount: topology.podCount
-    });
+  // Push-based telemetry ingestion endpoint for arbitrary non-HTTP or polyglot services
+  app.post('/api/unmanaged/ingest', (req, res) => {
+    try {
+      const payload = req.body || {};
+      if (!payload.service && !Array.isArray(payload.logs) && !Array.isArray(payload.events) && !Array.isArray(payload.dependencies)) {
+        return res.status(400).json({ success: false, error: 'Payload must include service/metrics, logs, events, or dependencies' });
+      }
+      connector.ingestTelemetry(payload);
+      return res.json({
+        success: true,
+        message: `Ingested external telemetry${payload.service ? ` for '${payload.service}'` : ''}`,
+        registeredServices: connector.getRegisteredTargets().map(t => t.name)
+      });
+    } catch (err) {
+      return res.status(400).json({ success: false, error: err.message });
+    }
   });
 
   // Full multimodal snapshot for external AI/RCA ingestion (Metrics, Logs, Events, Topology)
   app.get('/api/unmanaged/snapshot', async (req, res) => {
     const targetNs = req.query.namespace;
-    if (targetNs) connector.setNamespace(targetNs);
     if (isLocalMode(targetNs)) {
       const snapshot = await localCluster.collectMultimodalSnapshot();
       return res.json({ success: true, mode: 'local-cluster', data: snapshot });
     }
+    if (targetNs) connector.setNamespace(targetNs);
     const snapshot = await connector.getMultimodalSnapshot();
-    return res.json({ success: true, mode: 'kubernetes', data: snapshot });
+    return res.json({ success: true, mode: snapshot.mode || connector.connectionMode, data: snapshot });
   });
 
   // Query harvested unmanaged logs with regex error extraction
-  app.get('/api/unmanaged/logs', (req, res) => {
+  app.get('/api/unmanaged/logs', async (req, res) => {
     const { service, anomalyOnly, limit } = req.query;
+    const lim = parseInt(limit || '100', 10);
     if (isLocalMode()) {
-      let logs = localCluster.getRecentLogs(parseInt(limit || '100', 10));
+      let logs = localCluster.getRecentLogs(lim);
       if (service) logs = logs.filter(l => l.service === service);
       if (anomalyOnly === 'true') {
         logs = logs.filter(l => /error|exception|timeout|fail|unhealthy|down|50[0-4]/i.test(l.raw || l.msg || ''));
       }
       return res.json({ success: true, count: logs.length, data: logs });
     }
-    const logs = connector.logHarvester.getLogs({
-      serviceName: service,
-      anomalyOnly: anomalyOnly === 'true',
-      limit: parseInt(limit || '100', 10)
-    });
-    return res.json({ success: true, count: logs.length, data: logs });
+    const snapshot = await connector.getMultimodalSnapshot();
+    let logs = anomalyOnly === 'true' ? (snapshot.logs?.anomalies || []) : (snapshot.logs?.sample || []);
+    if (service) {
+      logs = logs.filter(l => (l.serviceName || l.service) === service);
+    }
+    return res.json({ success: true, count: logs.slice(0, lim).length, data: logs.slice(0, lim) });
   });
 
   // Query live Kubernetes warning events
@@ -306,7 +386,7 @@ function createEvaluatorServer({
 
       res.json({
         success: true,
-        mode: useLocal ? 'local-cluster' : 'kubernetes',
+        mode: useLocal ? 'local-cluster' : (snapshot.mode || connector.connectionMode || 'kubernetes'),
         data: {
           snapshotSummary: {
             serviceCount: snapshot.topology?.deployments?.length || 0,
@@ -351,7 +431,7 @@ function createEvaluatorServer({
 
       res.json({
         success: true,
-        mode: useLocal ? 'local-cluster' : 'kubernetes',
+        mode: useLocal ? 'local-cluster' : (snapshot.mode || connector.connectionMode || 'kubernetes'),
         message: `Self-healing action '${result.action}' executed successfully on '${result.service || 'all'}'`,
         result
       });
@@ -459,12 +539,20 @@ function createEvaluatorServer({
   app.post('/api/chaos/restore', async (req, res) => {
     try {
       const useLocal = isLocalMode(req.body?.targetNamespace);
-      const result = useLocal
-        ? await localCluster.restoreService()
-        : await chaos.restoreHealth();
-      if (useLocal) localActiveChaos = null;
+      let result;
+      if (useLocal) {
+        result = await localCluster.restoreService();
+        localActiveChaos = null;
+      } else {
+        result = await chaos.restoreHealth();
+        await connector.resetBaselines();
+      }
       broadcastSSE('cluster_restored', result);
-      return res.status(200).json({ success: true, mode: useLocal ? 'local-cluster' : 'kubernetes', result });
+      return res.status(200).json({
+        success: true,
+        mode: useLocal ? 'local-cluster' : (connector.connectionMode || 'kubernetes'),
+        result
+      });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
     }

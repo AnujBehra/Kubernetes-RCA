@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
+const axios = require('axios');
 const K8sDiscovery = require('./lib/k8sDiscovery');
 const UniversalChaos = require('./lib/universalChaos');
 const EvaluationMetrics = require('./lib/evaluationMetrics');
@@ -8,6 +9,8 @@ const UnmanagedConnector = require('./lib/unmanagedConnector');
 const MultimodalRcaEngine = require('./lib/rcaEngine');
 const SelfHealingEngine = require('./lib/selfHealing');
 const { createEvaluatorServer } = require('./evaluatorServer');
+
+const cliHttp = axios.create({ proxy: false });
 
 const args = process.argv.slice(2);
 const command = args[0] || 'help';
@@ -23,10 +26,53 @@ function parseArg(flag, defaultVal) {
 const namespace = parseArg('--namespace', process.env.TARGET_NAMESPACE || 'rca-microservices');
 const kubeconfig = parseArg('--kubeconfig', null);
 const context = parseArg('--context', null);
+const urls = parseArg('--urls', null);
+const ports = parseArg('--ports', null);
+const deps = parseArg('--deps', null);
+const composePath = parseArg('--compose', null);
+const projectPath = parseArg('--project', null);
+const mode = parseArg('--mode', 'auto');
+const refereeUrl = parseArg('--referee', 'http://localhost:8081');
 const port = parseInt(parseArg('--port', '8081'), 10);
+
+async function buildConnectedAdapter() {
+  const connector = new UnmanagedConnector({ namespace, kubeconfig, context });
+  if (urls || ports || composePath || projectPath || mode !== 'auto') {
+    await connector.connect({
+      mode,
+      namespace: namespace === 'rca-microservices' && (urls || ports || composePath || projectPath) ? 'unmanaged-app' : namespace,
+      kubeconfig,
+      context,
+      urls,
+      ports,
+      dependencies: deps,
+      composePath,
+      projectPath
+    });
+  }
+  return connector;
+}
 
 async function main() {
   switch (command) {
+    case 'connect': {
+      console.log(`\n🔌 Connecting live RCA Dashboard (${refereeUrl}) to unmanaged project...\n`);
+      const payload = {
+        mode,
+        namespace: namespace === 'rca-microservices' && (urls || ports || composePath || projectPath) ? 'unmanaged-app' : namespace,
+        kubeconfig,
+        context,
+        urls,
+        ports,
+        dependencies: deps,
+        composePath,
+        projectPath
+      };
+      const res = await cliHttp.post(`${refereeUrl}/api/unmanaged/connect`, payload, { timeout: 8000 });
+      console.log(JSON.stringify(res.data, null, 2));
+      break;
+    }
+
     case 'discover': {
       console.log(`\n🔍 Discovering Kubernetes Topology in namespace '${namespace}'...\n`);
       const discovery = new K8sDiscovery(namespace);
@@ -120,8 +166,8 @@ async function main() {
     }
 
     case 'analyze': {
-      console.log(`\n🧠 Running Multimodal Root Cause Analysis on namespace '${namespace}'...\n`);
-      const connector = new UnmanagedConnector({ namespace, kubeconfig, context });
+      console.log(`\n🧠 Running Multimodal Root Cause Analysis...\n`);
+      const connector = await buildConnectedAdapter();
       const snapshot = await connector.getMultimodalSnapshot();
       const rca = new MultimodalRcaEngine();
       const diagnosis = rca.analyze(snapshot);
@@ -176,9 +222,9 @@ async function main() {
       console.log(`   Auto-Healing: ${autoHeal ? 'ENABLED' : 'DISABLED'}`);
       console.log(`================================================================\n`);
 
-      const connector = new UnmanagedConnector({ namespace, kubeconfig, context });
+      const connector = await buildConnectedAdapter();
       const rca = new MultimodalRcaEngine();
-      const healer = new SelfHealingEngine({ namespace, kubeconfig, context });
+      const healer = new SelfHealingEngine({ namespace: connector.namespace, kubeconfig, context, chaos: connector.chaos, connector });
 
       const checkCycle = async () => {
         try {
@@ -244,6 +290,11 @@ async function main() {
 RCA Real-Time Evaluation Harness CLI for ANY Kubernetes Application
 
 Commands:
+  connect          Connect running RCA Dashboard (:8081) to ANY arbitrary HTTP/Compose/Docker/K8s project
+                   Usage: node harness/cli.js connect --urls "gw=http://localhost:4000,api=http://localhost:4001" --deps "gw->api"
+                          node harness/cli.js connect --ports "5500-5504"
+                          node harness/cli.js connect --compose /path/to/docker-compose.yml
+
   discover         Auto-discover microservices & topology in target namespace
                    Usage: node harness/cli.js discover --namespace <ns>
 

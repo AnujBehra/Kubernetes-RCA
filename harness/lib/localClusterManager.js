@@ -4,6 +4,8 @@ const { spawn } = require('child_process');
 const path = require('path');
 const axios = require('axios');
 
+const http = axios.create({ proxy: false });
+
 const SERVICES = [
   { name: 'api-gateway', port: 3000 },
   { name: 'user-service', port: 3001 },
@@ -145,8 +147,13 @@ class LocalClusterManager {
 
   _spawnService(svc) {
     const workerPath = path.resolve(__dirname, 'demoWorker.js');
+    const cleanEnv = { ...process.env, SERVICE_NAME: svc.name, PORT: String(svc.port), LOG_LEVEL: 'info', NO_PROXY: '*' };
+    delete cleanEnv.HTTP_PROXY;
+    delete cleanEnv.http_proxy;
+    delete cleanEnv.HTTPS_PROXY;
+    delete cleanEnv.https_proxy;
     const child = spawn(process.execPath, [workerPath, svc.name, String(svc.port)], {
-      env: { ...process.env, SERVICE_NAME: svc.name, PORT: String(svc.port), LOG_LEVEL: 'info' },
+      env: cleanEnv,
       stdio: ['ignore', 'pipe', 'pipe']
     });
 
@@ -178,7 +185,7 @@ class LocalClusterManager {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
       try {
-        const res = await axios.get(`http://127.0.0.1:${svc.port}/health`, { timeout: 500 });
+        const res = await http.get(`http://127.0.0.1:${svc.port}/health`, { timeout: 500 });
         if (res.status === 200) return true;
       } catch (_) {}
       await new Promise(r => setTimeout(r, 150));
@@ -282,7 +289,7 @@ class LocalClusterManager {
 
     const faultPayload = payloadMap[faultType] || params.faultPayload || { serviceDown: true };
 
-    await axios.post(`http://127.0.0.1:${svc.port}/api/faults`, faultPayload, {
+    await http.post(`http://127.0.0.1:${svc.port}/api/faults`, faultPayload, {
       headers: { 'Content-Type': 'application/json', 'x-fault-token': ADMIN_TOKEN },
       timeout: 3000
     });
@@ -314,7 +321,7 @@ class LocalClusterManager {
         await this.restartService(svc.name);
       } else {
         try {
-          await axios.post(`http://127.0.0.1:${svc.port}/api/faults`, {
+          await http.post(`http://127.0.0.1:${svc.port}/api/faults`, {
             highCpu: false,
             highMemory: false,
             memoryLeak: false,
@@ -350,7 +357,7 @@ class LocalClusterManager {
   async _snapshotBaselines() {
     for (const svc of SERVICES) {
       try {
-        const res = await axios.get(`http://127.0.0.1:${svc.port}/metrics`, { timeout: 1000 });
+        const res = await http.get(`http://127.0.0.1:${svc.port}/metrics`, { timeout: 1000 });
         const parsed = parsePrometheusMetrics(res.data);
         this.metricBaselines.set(svc.name, {
           httpRequests: parsed.httpRequests,
@@ -371,7 +378,7 @@ class LocalClusterManager {
     let body = null;
 
     try {
-      const res = await axios.post('http://127.0.0.1:3000/api/orders', {
+      const res = await http.post('http://127.0.0.1:3000/api/orders', {
         userId: uid,
         items: [{ productId: pid, quantity }]
       }, { timeout: 8500, validateStatus: () => true });
@@ -430,18 +437,18 @@ class LocalClusterManager {
       let faultState = null;
 
       try {
-        const h = await axios.get(`http://127.0.0.1:${svc.port}/health`, { timeout: 600 });
+        const h = await http.get(`http://127.0.0.1:${svc.port}/health`, { timeout: 600 });
         up = h.status === 200;
       } catch (_) {}
 
       if (up) {
         try {
-          const r = await axios.get(`http://127.0.0.1:${svc.port}/ready`, { timeout: 600, validateStatus: () => true });
+          const r = await http.get(`http://127.0.0.1:${svc.port}/ready`, { timeout: 600, validateStatus: () => true });
           ready = r.status === 200;
         } catch (_) {}
 
         try {
-          const f = await axios.get(`http://127.0.0.1:${svc.port}/api/faults`, {
+          const f = await http.get(`http://127.0.0.1:${svc.port}/api/faults`, {
             headers: { 'x-fault-token': ADMIN_TOKEN },
             timeout: 600
           });
@@ -472,7 +479,7 @@ class LocalClusterManager {
 
       if (svcInfo.up) {
         try {
-          const res = await axios.get(`http://127.0.0.1:${svcInfo.port}/metrics`, { timeout: 800 });
+          const res = await http.get(`http://127.0.0.1:${svcInfo.port}/metrics`, { timeout: 800 });
           parsed = parsePrometheusMetrics(res.data);
         } catch (_) {}
       }
