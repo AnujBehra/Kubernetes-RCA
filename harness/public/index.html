@@ -115,6 +115,11 @@
       grid-template-columns: 5fr 7fr;
       gap: 18px;
     }
+    .grid-equal-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
     .grid-3 {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -126,7 +131,7 @@
       gap: 12px;
     }
     @media (max-width: 900px) {
-      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+      .grid-2, .grid-equal-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
     }
 
     label {
@@ -135,10 +140,14 @@
       font-weight: 500;
       color: #3f3f46;
       margin-bottom: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     input[type="text"], input[type="number"], select {
       width: 100%;
-      padding: 7px 10px;
+      height: 34px;
+      padding: 6px 10px;
       border: 1px solid #d4d4d8;
       border-radius: 4px;
       background: #ffffff;
@@ -387,11 +396,13 @@
         </div>
       </div>
 
-      <div id="liveTrafficStrip" class="row-wrap hidden" style="margin-top: 10px; padding: 8px 10px; background: #fafafa; border: 1px solid #e4e4e7; border-radius: 4px; font-size: 12px;">
+      <div id="liveTrafficStrip" class="row-wrap hidden" style="margin: 0 0 12px 0; padding: 7px 12px; background: #fafafa; border: 1px solid #e4e4e7; border-radius: 4px; font-size: 12px; gap: 14px;">
         <span><strong>Live Traffic:</strong> <span id="stripTrafficState" class="mono">OFF</span></span>
+        <span class="muted">|</span>
         <span>Total: <strong id="stripTotal" class="mono">0</strong></span>
         <span>OK: <strong id="stripOk" class="mono text-ok">0</strong></span>
         <span>Failed: <strong id="stripFail" class="mono text-err">0</strong></span>
+        <span class="muted">|</span>
         <span>Error Rate: <strong id="stripErrPct" class="mono">0%</strong></span>
         <span>p95: <strong id="stripP95" class="mono">0ms</strong></span>
         <span style="margin-left:auto;" class="muted mono" id="stripLastOrder">Last: none</span>
@@ -674,9 +685,9 @@
             <span>api-gateway</span>
             <span class="tag">:3000</span>
           </div>
-          <p class="muted">Role: Ingress &amp; Reverse Proxy</p>
-          <p class="muted">Liveness: <span id="health-api-gateway" class="text-ok">UP (/health 200)</span></p>
-          <p class="muted">Readiness: <span id="ready-api-gateway" class="text-ok">READY (/ready 200)</span></p>
+          <p class="muted">Role: Ingress Reverse Proxy</p>
+          <p class="muted">Health: <span id="health-api-gateway" class="text-ok">UP</span></p>
+          <p class="muted">Ready: <span id="ready-api-gateway" class="text-ok">READY</span></p>
           <div class="row" style="font-size:12px;">
             <a href="http://localhost:3000/metrics" target="_blank">/metrics</a>
             <a href="http://localhost:3000/health" target="_blank">/health</a>
@@ -769,63 +780,58 @@
       </div>
     </main>
 
-    <!-- TAB 5: UNIVERSAL K8S & ARBITRARY PROJECT BENCHMARK -->
+    <!-- TAB 5: UNIVERSAL ARBITRARY PROJECT RCA -->
     <main id="view-universal" class="tab-content hidden">
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">Universal Arbitrary / Unmanaged Project RCA</h2>
-            <p class="subtitle">Connect to ANY external HTTP services, Docker Compose / project folder, or Kubernetes namespace with zero code changes.</p>
+            <h2 class="panel-title">Universal RCA &amp; Unmanaged Project Connector</h2>
+            <p class="subtitle">Connect to any external HTTP services, Docker Compose / project folder, or Kubernetes namespace.</p>
           </div>
           <span class="tag">Referee API: :8081</span>
         </div>
 
-        <!-- Connect Arbitrary Project Box (Simple Plain Light UI) -->
-        <div style="padding: 12px; border: 1px solid #e4e4e7; border-radius: 4px; background: #fafafa; margin-bottom: 14px;">
+        <input type="hidden" id="k8sTargetNs" value="rca-microservices">
+
+        <!-- Step 1: Connect Target Project -->
+        <div style="padding: 14px; border: 1px solid #e4e4e7; border-radius: 4px; background: #fafafa; margin-bottom: 16px;">
           <div class="grid-3 form-group" style="margin-bottom: 10px;">
             <div>
               <label for="unmanagedModeSelect">Connection Mode</label>
               <select id="unmanagedModeSelect" onchange="onUnmanagedModeChange()">
-                <option value="http">Arbitrary HTTP Services (URLs / Ports)</option>
-                <option value="compose">Project Folder / Compose / Manifest</option>
-                <option value="docker">Running Docker Containers</option>
-                <option value="kubernetes">Kubernetes Namespace (kubectl)</option>
-                <option value="local" selected>Built-in Local Cluster (:3000-:3004)</option>
+                <option value="http">HTTP Services (URLs / Ports)</option>
+                <option value="compose">Folder / Compose / Manifest</option>
+                <option value="docker">Docker Containers</option>
+                <option value="kubernetes">Kubernetes Namespace</option>
+                <option value="local" selected>Built-in Cluster (:3000-:3004)</option>
               </select>
             </div>
 
             <div id="wrapTargetInput">
-              <label id="lblTargetInput" for="unmanagedTargetInput">Project / Namespace</label>
-              <input type="text" id="unmanagedTargetInput" value="local-cluster" class="mono" placeholder="e.g. 5500-5504 or gateway=http://localhost:4000, api=http://localhost:4001">
+              <label id="lblTargetInput" for="unmanagedTargetInput">Target / Namespace</label>
+              <input type="text" id="unmanagedTargetInput" value="local-cluster" class="mono" placeholder="e.g. 5500-5504 or gw=http://localhost:4000, api=http://localhost:4001">
             </div>
 
             <div id="wrapDepsInput">
-              <label for="unmanagedDepsInput">Dependencies (optional, auto-inferred if blank)</label>
-              <input type="text" id="unmanagedDepsInput" value="" class="mono" placeholder="e.g. gateway->orders, orders->payment">
+              <label for="unmanagedDepsInput">Dependencies (Optional)</label>
+              <input type="text" id="unmanagedDepsInput" value="" class="mono" placeholder="Auto-inferred (or e.g. gateway->api)">
             </div>
           </div>
 
           <div class="row-wrap" style="gap: 8px;">
-            <button onclick="connectArbitraryProject()" id="btnConnectProject" class="btn btn-primary">Connect &amp; Discover Project</button>
-            <button onclick="disconnectArbitraryProject()" id="btnDisconnectProject" class="btn">Reset to Built-in Cluster</button>
+            <button onclick="connectArbitraryProject()" id="btnConnectProject" class="btn btn-primary">Connect &amp; Discover</button>
+            <button onclick="disconnectArbitraryProject()" id="btnDisconnectProject" class="btn">Use Built-in Cluster</button>
             <span id="connectedProjectStatus" class="tag mono" style="margin-left: auto;">Connected: local-cluster (Built-in)</span>
           </div>
-          <div id="connectedTopologySummary" class="muted mono" style="margin-top: 8px; font-size: 12px;">
+          <div id="connectedTopologySummary" class="muted mono" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid #e4e4e7; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
             Edges: api-gateway -&gt; order-service, api-gateway -&gt; user-service, order-service -&gt; inventory-service, order-service -&gt; payment-service
           </div>
         </div>
 
-        <div class="grid-3 form-group">
+        <!-- Step 2: Select Target & Fault -->
+        <div class="grid-equal-2 form-group" style="margin-bottom: 14px;">
           <div>
-            <label for="k8sTargetNs">Active Project / Namespace</label>
-            <div class="row">
-              <input type="text" id="k8sTargetNs" value="rca-microservices" class="mono">
-              <button onclick="discoverNamespace()" class="btn">Refresh</button>
-            </div>
-          </div>
-
-          <div>
-            <label for="k8sTargetDeploy">Target Service / Deployment</label>
+            <label for="k8sTargetDeploy">Target Service</label>
             <select id="k8sTargetDeploy" class="mono">
               <option value="order-service">order-service</option>
               <option value="inventory-service">inventory-service</option>
@@ -1539,17 +1545,17 @@
       const depsWrap = document.getElementById('wrapDepsInput');
 
       if (mode === 'http') {
-        lbl.innerText = 'Service URLs or Ports (comma-separated)';
+        lbl.innerText = 'Service URLs or Ports';
         inp.placeholder = 'e.g. 5500-5504 or gw=http://localhost:4000, api=http://localhost:4001';
         if (inp.value === 'local-cluster' || inp.value === 'rca-microservices') inp.value = '';
         depsWrap.style.opacity = '1';
       } else if (mode === 'compose') {
-        lbl.innerText = 'Project Folder, docker-compose.yml, or rca-target.json';
+        lbl.innerText = 'Folder, Compose, or Manifest';
         inp.placeholder = 'e.g. /path/to/my-app or /path/to/docker-compose.yml';
         if (inp.value === 'local-cluster' || inp.value === 'rca-microservices') inp.value = '';
         depsWrap.style.opacity = '1';
       } else if (mode === 'docker') {
-        lbl.innerText = 'Project Name (scans running Docker containers)';
+        lbl.innerText = 'Docker Project Name';
         inp.placeholder = 'e.g. my-docker-app';
         if (!inp.value || inp.value === 'local-cluster') inp.value = 'docker-project';
         depsWrap.style.opacity = '1';
@@ -1559,7 +1565,7 @@
         if (inp.value === 'local-cluster') inp.value = 'default';
         depsWrap.style.opacity = '1';
       } else {
-        lbl.innerText = 'Project / Namespace';
+        lbl.innerText = 'Target / Namespace';
         inp.value = 'local-cluster';
         depsWrap.style.opacity = '0.6';
       }
