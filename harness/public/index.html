@@ -5,65 +5,155 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>RCA &amp; Self-Healing Control Panel</title>
   <style>
-    * { box-sizing: border-box; }
+    :root {
+      --bg-canvas: #f4f6f8;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f8fafc;
+      --bg-muted: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --ink-primary: #0f172a;
+      --ink-secondary: #334155;
+      --ink-muted: #64748b;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.12);
+      --ok-ink: #15803d;
+      --ok-bg: #f0fdf4;
+      --ok-border: #bbf7d0;
+      --err-ink: #b91c1c;
+      --err-bg: #fef2f2;
+      --err-border: #fecaca;
+      --warn-ink: #b45309;
+      --warn-bg: #fffbeb;
+      --warn-border: #fde68a;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --radius-sm: 5px;
+      --radius-md: 8px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
     body {
       margin: 0;
-      padding: 20px;
-      background-color: #f6f6f7;
-      color: #18181b;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-size: 14px;
+      padding: 0 0 36px 0;
+      background-color: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
       line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
+
     .container {
-      max-width: 1180px;
+      max-width: 1220px;
       margin: 0 auto;
+      padding: 0 24px;
     }
+
+    /* Full-width Application Top Bar */
     header {
-      background: #ffffff;
-      border: 1px solid #d4d4d8;
-      border-radius: 6px;
-      padding: 16px 20px 0 20px;
-      margin-bottom: 20px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 22px;
+      box-shadow: var(--shadow-sm);
+    }
+    .header-inner {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 14px 24px 0 24px;
     }
     .header-top {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
+      gap: 14px;
       padding-bottom: 14px;
+    }
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      background: var(--ink-primary);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
     }
     h1 {
       margin: 0;
-      font-size: 18px;
+      font-size: 16px;
       font-weight: 600;
-      color: #18181b;
+      letter-spacing: -0.015em;
+      color: var(--ink-primary);
+      line-height: 1.25;
     }
     .subtitle {
       margin: 2px 0 0 0;
       font-size: 12px;
-      color: #52525b;
+      color: var(--ink-muted);
     }
     .header-actions {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
     .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
       font-size: 12px;
-      padding: 5px 10px;
-      border: 1px solid #d4d4d8;
-      border-radius: 4px;
-      background: #fafafa;
-      color: #3f3f46;
+      padding: 5px 11px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--bg-subtle);
+      color: var(--ink-secondary);
+      font-variant-numeric: tabular-nums;
     }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #16a34a;
+      flex-shrink: 0;
+    }
+
+    /* Live Telemetry Strip */
+    .telemetry-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      margin: 0 0 12px 0;
+      padding: 8px 12px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      color: var(--ink-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+    .strip-divider {
+      width: 1px;
+      height: 13px;
+      background: var(--border-strong);
+    }
+
+    /* Navigation Tabs */
     .tabs {
       display: flex;
       flex-wrap: wrap;
       gap: 4px;
-      border-top: 1px solid #e4e4e7;
-      margin-top: 4px;
+      border-top: 1px solid var(--bg-muted);
     }
     .tab-btn {
       background: transparent;
@@ -72,48 +162,67 @@
       padding: 10px 14px;
       font-size: 13px;
       font-weight: 500;
-      color: #52525b;
+      color: var(--ink-muted);
       cursor: pointer;
+      transition: color 0.12s ease, border-color 0.12s ease;
     }
     .tab-btn:hover {
-      color: #18181b;
+      color: var(--ink-primary);
     }
     .tab-btn.active {
-      color: #18181b;
+      color: var(--ink-primary);
       font-weight: 600;
-      border-bottom-color: #18181b;
+      border-bottom-color: var(--accent);
     }
     .hidden { display: none !important; }
 
+    /* Surface Panels */
     .panel {
-      background: #ffffff;
-      border: 1px solid #d4d4d8;
-      border-radius: 6px;
-      padding: 18px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 20px;
       margin-bottom: 18px;
+      box-shadow: var(--shadow-sm);
     }
     .panel-header {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
-      padding-bottom: 12px;
-      margin-bottom: 14px;
-      border-bottom: 1px solid #e4e4e7;
+      gap: 12px;
+      padding-bottom: 13px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--bg-muted);
     }
     .panel-title {
       margin: 0;
-      font-size: 15px;
+      font-size: 14.5px;
       font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--ink-primary);
     }
-    .muted { color: #52525b; font-size: 12px; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .section-kicker {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-muted);
+      margin-bottom: 2px;
+    }
+    .muted { color: var(--ink-muted); font-size: 12px; }
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
 
+    /* Grids */
     .grid-2 {
       display: grid;
       grid-template-columns: 5fr 7fr;
       gap: 18px;
+      align-items: start;
     }
     .grid-equal-2 {
       display: grid;
@@ -128,17 +237,19 @@
     .grid-4 {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 12px;
+      gap: 14px;
     }
     @media (max-width: 900px) {
       .grid-2, .grid-equal-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+      .header-inner, .container { padding-left: 16px; padding-right: 16px; }
     }
 
+    /* Form Controls */
     label {
       display: block;
       font-size: 12px;
       font-weight: 500;
-      color: #3f3f46;
+      color: var(--ink-secondary);
       margin-bottom: 5px;
       white-space: nowrap;
       overflow: hidden;
@@ -146,289 +257,459 @@
     }
     input[type="text"], input[type="number"], select {
       width: 100%;
-      height: 34px;
+      height: 36px;
       padding: 6px 10px;
-      border: 1px solid #d4d4d8;
-      border-radius: 4px;
-      background: #ffffff;
-      color: #18181b;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      color: var(--ink-primary);
       font-size: 13px;
+      transition: border-color 0.12s ease, box-shadow 0.12s ease;
     }
-    input:focus, select:focus {
-      outline: 2px solid #a1a1aa;
-      outline-offset: -1px;
+    input[type="text"]:focus, input[type="number"]:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
     }
 
+    /* Buttons */
     .btn {
-      display: inline-block;
-      padding: 7px 13px;
-      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 13px;
+      font-size: 12.5px;
       font-weight: 500;
-      border-radius: 4px;
-      border: 1px solid #d4d4d8;
-      background: #ffffff;
-      color: #18181b;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--ink-primary);
       cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
     }
-    .btn:hover { background: #f4f4f5; }
-    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn:hover:not(:disabled) {
+      background: var(--bg-subtle);
+      border-color: #94a3b8;
+    }
+    .btn:disabled { opacity: 0.48; cursor: not-allowed; }
     .btn-primary {
-      background: #18181b;
-      border-color: #18181b;
+      background: var(--ink-primary);
+      border-color: var(--ink-primary);
       color: #ffffff;
     }
-    .btn-primary:hover { background: #27272a; }
-    .btn-danger {
-      color: #991b1b;
-      border-color: #fca5a5;
-      background: #fef2f2;
+    .btn-primary:hover:not(:disabled) {
+      background: #1e293b;
+      border-color: #1e293b;
     }
-    .btn-danger:hover { background: #fee2e2; }
-
-    .form-group { margin-bottom: 12px; }
-    .row { display: flex; gap: 10px; align-items: center; }
-    .row-wrap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-
-    .alert-box {
-      margin-top: 12px;
-      padding: 10px 12px;
-      border: 1px solid #d4d4d8;
-      background: #fafafa;
-      border-radius: 4px;
+    .btn-danger {
+      color: var(--err-ink);
+      border-color: var(--err-border);
+      background: var(--err-bg);
+    }
+    .btn-danger:hover:not(:disabled) {
+      background: #fee2e2;
+      border-color: #fca5a5;
+    }
+    .btn-sm {
+      height: 28px;
+      padding: 0 10px;
       font-size: 12px;
     }
 
+    .form-group { margin-bottom: 14px; }
+    .row { display: flex; gap: 10px; align-items: center; }
+    .row-wrap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+    .price-display {
+      height: 36px;
+      display: flex;
+      align-items: center;
+      padding: 0 11px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .alert-box {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border: 1px solid var(--warn-border);
+      background: var(--warn-bg);
+      color: var(--warn-ink);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+    }
+
+    /* Trace Steps */
     .step-card {
       display: flex;
-      gap: 10px;
-      padding: 10px 12px;
-      border: 1px solid #e4e4e7;
-      border-radius: 4px;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 11px 13px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
       margin-bottom: 8px;
-      background: #fafafa;
+      background: var(--bg-subtle);
+      transition: border-color 0.15s ease, background-color 0.15s ease;
     }
-    .step-card.running { border-color: #52525b; background: #ffffff; }
-    .step-card.pass { border-color: #86efac; background: #f0fdf4; }
-    .step-card.fail { border-color: #fca5a5; background: #fef2f2; }
+    .step-card:last-child { margin-bottom: 0; }
+    .step-card.running { border-color: var(--accent); background: #eff6ff; }
+    .step-card.pass { border-color: var(--ok-border); background: var(--ok-bg); }
+    .step-card.fail { border-color: var(--err-border); background: var(--err-bg); }
     .step-num {
       width: 22px;
       height: 22px;
       border-radius: 50%;
-      background: #e4e4e7;
-      color: #18181b;
-      font-size: 12px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      color: var(--ink-secondary);
+      font-size: 11px;
       font-weight: 600;
+      font-variant-numeric: tabular-nums;
       display: flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
+      margin-top: 1px;
     }
-    .step-body { flex: 1; }
+    .step-card.pass .step-num { border-color: var(--ok-border); color: var(--ok-ink); }
+    .step-card.fail .step-num { border-color: var(--err-border); color: var(--err-ink); }
+    .step-body { flex: 1; min-width: 0; }
     .step-top {
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      gap: 8px;
       font-size: 13px;
-      font-weight: 500;
+      font-weight: 600;
+      color: var(--ink-primary);
     }
     .step-desc {
       margin: 2px 0 0 0;
       font-size: 12px;
-      color: #52525b;
+      color: var(--ink-muted);
     }
 
-    pre.code-box {
-      background: #f4f4f5;
-      border: 1px solid #d4d4d8;
-      border-radius: 4px;
-      padding: 10px 12px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 12px;
-      color: #18181b;
-      overflow-x: auto;
-      max-height: 170px;
-      margin: 0;
-    }
-
+    /* Fault Injection Cards & Toggle Switches */
     .fault-card {
-      border: 1px solid #d4d4d8;
-      border-radius: 4px;
-      padding: 12px;
-      background: #fafafa;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+      background: var(--bg-subtle);
+      transition: border-color 0.12s ease;
     }
+    .fault-card:hover { border-color: var(--border-strong); }
     .fault-card-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
       margin-bottom: 6px;
       font-weight: 600;
       font-size: 13px;
+      color: var(--ink-primary);
     }
     .fault-card p {
-      margin: 0 0 10px 0;
+      margin: 0 0 12px 0;
       font-size: 12px;
-      color: #52525b;
+      color: var(--ink-muted);
+      line-height: 1.45;
+    }
+    .fault-card input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 34px;
+      height: 19px;
+      border-radius: 999px;
+      background: #cbd5e1;
+      position: relative;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease;
+      border: none;
+      margin: 0;
+    }
+    .fault-card input[type="checkbox"]::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.2);
+      transition: transform 0.15s ease;
+    }
+    .fault-card input[type="checkbox"]:checked {
+      background: #dc2626;
+    }
+    .fault-card input[type="checkbox"]:checked::after {
+      transform: translateX(15px);
     }
     .slider-row {
       display: flex;
       align-items: center;
       gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
       font-size: 12px;
-      color: #3f3f46;
+      color: var(--ink-secondary);
     }
-    .slider-row input[type="range"] { flex: 1; }
+    .slider-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--ink-primary);
+      cursor: pointer;
+    }
 
+    /* Service Health Cards */
     .service-card {
-      border: 1px solid #d4d4d8;
-      border-radius: 4px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
       padding: 14px;
-      background: #ffffff;
+      background: var(--bg-surface);
     }
     .service-card-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 8px;
+      gap: 8px;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--bg-muted);
       font-weight: 600;
+      font-size: 13px;
     }
-    .tag {
-      font-size: 11px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      padding: 2px 6px;
-      border: 1px solid #d4d4d8;
-      border-radius: 3px;
-      background: #f4f4f5;
-      color: #3f3f46;
-    }
-    .text-ok { color: #166534; font-weight: 600; }
-    .text-err { color: #991b1b; font-weight: 600; }
-    .text-warn { color: #854d0e; font-weight: 600; }
 
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      padding: 3px 8px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      color: var(--ink-secondary);
+    }
+    .text-ok { color: var(--ok-ink); font-weight: 600; }
+    .text-err { color: var(--err-ink); font-weight: 600; }
+    .text-warn { color: var(--warn-ink); font-weight: 600; }
+
+    /* KPI Stat Boxes */
     .stat-box {
-      border: 1px solid #d4d4d8;
-      border-radius: 4px;
-      padding: 12px;
-      background: #fafafa;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      background: var(--bg-surface);
+      box-shadow: var(--shadow-sm);
     }
     .stat-label {
       font-size: 11px;
+      font-weight: 600;
       text-transform: uppercase;
-      color: #52525b;
-      margin-bottom: 4px;
+      letter-spacing: 0.04em;
+      color: var(--ink-muted);
+      margin-bottom: 5px;
     }
     .stat-val {
       font-size: 22px;
       font-weight: 600;
-      color: #18181b;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
     }
+    .stat-val .muted { font-size: 12px; font-weight: 400; }
 
+    /* Structured Log Console */
     .log-list {
-      border: 1px solid #d4d4d8;
-      border-radius: 4px;
-      background: #fafafa;
-      max-height: 360px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      max-height: 380px;
       overflow-y: auto;
-      padding: 8px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-family: var(--font-mono);
       font-size: 12px;
+      line-height: 1.45;
     }
     .log-entry {
-      padding: 6px 8px;
-      border-bottom: 1px solid #e4e4e7;
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--bg-muted);
+      color: var(--ink-secondary);
     }
     .log-entry:last-child { border-bottom: none; }
+    .log-entry:hover { background: var(--bg-surface); }
 
+    /* Data Table */
+    .table-wrap {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+    .table-header {
+      padding: 12px 16px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+    }
     table {
       width: 100%;
       border-collapse: collapse;
       font-size: 12px;
+      font-variant-numeric: tabular-nums;
     }
     th, td {
       text-align: left;
-      padding: 8px 10px;
-      border-bottom: 1px solid #e4e4e7;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--bg-muted);
     }
     th {
-      background: #f4f4f5;
+      background: var(--bg-subtle);
+      font-size: 11px;
       font-weight: 600;
-      color: #3f3f46;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-muted);
+      border-bottom: 1px solid var(--border);
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--bg-subtle); }
+
+    /* Connector & Action Strip inside Universal RCA */
+    .connector-box {
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      margin-bottom: 16px;
+    }
+    .topology-edge-bar {
+      margin-top: 10px;
+      padding-top: 9px;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding-top: 14px;
+      margin-top: 2px;
+      border-top: 1px solid var(--bg-muted);
     }
 
+    /* Causal Propagation Path */
     .chain-box {
-      border: 1px solid #d4d4d8;
-      border-radius: 4px;
-      background: #fafafa;
-      padding: 10px 12px;
-      margin-bottom: 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      padding: 12px 14px;
+      margin-bottom: 14px;
     }
     .chain-node {
-      display: inline-block;
-      padding: 3px 8px;
-      border: 1px solid #d4d4d8;
-      border-radius: 4px;
-      background: #ffffff;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 9px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      font-family: var(--font-mono);
       font-size: 12px;
+      color: var(--ink-primary);
     }
     .chain-node.culprit {
-      border-color: #dc2626;
-      background: #fef2f2;
-      color: #991b1b;
+      border-color: #ef4444;
+      background: var(--err-bg);
+      color: var(--err-ink);
       font-weight: 600;
     }
-    a { color: #18181b; text-decoration: underline; }
+
+    a { color: var(--ink-primary); text-decoration: underline; }
   </style>
 </head>
 <body>
-  <div class="container">
-    <header>
+  <header>
+    <div class="header-inner">
       <div class="header-top">
-        <div>
-          <h1>RCA &amp; Self-Healing Microservices Control Panel</h1>
-          <p class="subtitle">Multimodal Telemetry, Chaos Testing, and Root Cause Analysis</p>
+        <div class="brand-group">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <circle cx="3" cy="8" r="1.8" fill="currentColor"/>
+              <circle cx="8" cy="3.5" r="1.8" fill="currentColor"/>
+              <circle cx="8" cy="12.5" r="1.8" fill="currentColor"/>
+              <circle cx="13" cy="8" r="1.8" fill="currentColor"/>
+              <path d="M4.6 7L6.5 4.7M4.6 9L6.5 11.3M9.5 4.7L11.4 7M9.5 11.3L11.4 9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div>
+            <h1>Microservice Observability &amp; RCA</h1>
+            <p class="subtitle">Multimodal telemetry correlation, fault injection, and root cause localization</p>
+          </div>
         </div>
         <div class="header-actions">
           <div class="status-pill">
-            Mode: <strong id="connectionModeText">Checking...</strong>
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="muted" style="font-size:12px;">Cluster:</span>
+            <strong id="connectionModeText">Checking...</strong>
           </div>
           <button id="toggleTrafficBtn" onclick="toggleLiveTraffic()" class="btn hidden">Start Traffic</button>
           <button id="startClusterBtn" onclick="startLiveCluster()" class="btn btn-primary hidden">Start Live Cluster</button>
-          <button id="resetAllBtn" onclick="resetAllChaos()" class="btn">Reset All Faults</button>
+          <button id="resetAllBtn" onclick="resetAllChaos()" class="btn">Reset Faults</button>
         </div>
       </div>
 
-      <div id="liveTrafficStrip" class="row-wrap hidden" style="margin: 0 0 12px 0; padding: 7px 12px; background: #fafafa; border: 1px solid #e4e4e7; border-radius: 4px; font-size: 12px; gap: 14px;">
-        <span><strong>Live Traffic:</strong> <span id="stripTrafficState" class="mono">OFF</span></span>
-        <span class="muted">|</span>
+      <div id="liveTrafficStrip" class="telemetry-strip hidden">
+        <span><strong>Load Generator:</strong> <span id="stripTrafficState" class="mono">OFF</span></span>
+        <span class="strip-divider" aria-hidden="true"></span>
         <span>Total: <strong id="stripTotal" class="mono">0</strong></span>
-        <span>OK: <strong id="stripOk" class="mono text-ok">0</strong></span>
-        <span>Failed: <strong id="stripFail" class="mono text-err">0</strong></span>
-        <span class="muted">|</span>
+        <span>2xx: <strong id="stripOk" class="mono text-ok">0</strong></span>
+        <span>Errors: <strong id="stripFail" class="mono text-err">0</strong></span>
+        <span class="strip-divider" aria-hidden="true"></span>
         <span>Error Rate: <strong id="stripErrPct" class="mono">0%</strong></span>
-        <span>p95: <strong id="stripP95" class="mono">0ms</strong></span>
+        <span>p95 Latency: <strong id="stripP95" class="mono">0ms</strong></span>
         <span style="margin-left:auto;" class="muted mono" id="stripLastOrder">Last: none</span>
       </div>
 
-      <nav class="tabs" aria-label="Tabs">
-        <button onclick="switchTab('workflow')" id="tab-workflow" class="tab-btn active">Order Workflow</button>
-        <button onclick="switchTab('chaos')" id="tab-chaos" class="tab-btn">Fault Injection (10)</button>
-        <button onclick="switchTab('topology')" id="tab-topology" class="tab-btn">Services &amp; Health</button>
+      <nav class="tabs" aria-label="Workspace Sections">
+        <button onclick="switchTab('workflow')" id="tab-workflow" class="tab-btn active">Order Trace</button>
+        <button onclick="switchTab('chaos')" id="tab-chaos" class="tab-btn">Fault Injection</button>
+        <button onclick="switchTab('topology')" id="tab-topology" class="tab-btn">Service Health</button>
         <button onclick="switchTab('telemetry')" id="tab-telemetry" class="tab-btn">Metrics &amp; Logs</button>
-        <button onclick="switchTab('universal')" id="tab-universal" class="tab-btn">Universal RCA &amp; Live Demo</button>
+        <button onclick="switchTab('universal')" id="tab-universal" class="tab-btn">Universal RCA</button>
       </nav>
-    </header>
+    </div>
+  </header>
 
+  <div class="container">
     <!-- TAB 1: ORDER WORKFLOW -->
     <main id="view-workflow" class="tab-content">
       <div class="grid-2">
         <div class="panel">
           <div class="panel-header">
-            <h2 class="panel-title">Dispatch Test Order</h2>
-            <span class="muted mono">api-gateway :3000</span>
+            <h2 class="panel-title">Dispatch Order Request</h2>
+            <span class="tag">api-gateway :3000</span>
           </div>
 
           <form id="orderForm" onsubmit="event.preventDefault(); triggerOrderWorkflow();">
             <div class="form-group">
-              <label for="userSelect">User (user-service :3001)</label>
+              <label for="userSelect">Customer Account <span class="muted">(user-service :3001)</span></label>
               <select id="userSelect">
                 <option value="e9c162b4-7ef8-439c-9343-259217132e65">Dr. Alice Vance (alice@research.edu)</option>
                 <option value="b1f2a3c4-5d6e-7f8a-9b0c-1d2e3f4a5b6c">Bob Scientist (bob@microservices.lab)</option>
@@ -438,7 +719,7 @@
             </div>
 
             <div class="form-group">
-              <label for="productSelect">Product (inventory-service :3003)</label>
+              <label for="productSelect">SKU Item <span class="muted">(inventory-service :3003)</span></label>
               <select id="productSelect" onchange="updatePriceDisplay()">
                 <option value="a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11" data-price="49.99" data-stock="100">Microservices Architecture Book ($49.99) - Stock: 100</option>
                 <option value="b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a22" data-price="59.99" data-stock="50">Observability Engineering Handbook ($59.99) - Stock: 50</option>
@@ -453,12 +734,12 @@
                 <input type="number" id="orderQty" value="1" min="1" max="99" onchange="updatePriceDisplay()">
               </div>
               <div style="flex:1;">
-                <label>Total Amount</label>
-                <div id="priceTotalDisplay" class="status-pill mono" style="padding: 7px 10px;">$49.99</div>
+                <label>Order Total</label>
+                <div id="priceTotalDisplay" class="price-display mono">$49.99</div>
               </div>
             </div>
 
-            <button type="submit" id="submitOrderBtn" class="btn btn-primary" style="width:100%;">Execute Order Workflow</button>
+            <button type="submit" id="submitOrderBtn" class="btn btn-primary" style="width:100%;">Submit Order Request</button>
           </form>
 
           <div id="activeFaultAlert" class="alert-box hidden">
@@ -468,7 +749,7 @@
 
         <div class="panel">
           <div class="panel-header">
-            <h2 class="panel-title">Workflow Execution Trace</h2>
+            <h2 class="panel-title">Distributed Execution Trace</h2>
             <span id="traceIdBadge" class="tag">Trace: idle</span>
           </div>
 
@@ -480,7 +761,7 @@
                   <span>User Validation</span>
                   <span class="step-status muted">Pending</span>
                 </div>
-                <p class="step-desc">Order Service queries User Service (GET /users/:id)</p>
+                <p class="step-desc mono">order-service -&gt; user-service (GET /users/:id)</p>
               </div>
             </div>
 
@@ -491,7 +772,7 @@
                   <span>Stock Availability &amp; Pricing</span>
                   <span class="step-status muted">Pending</span>
                 </div>
-                <p class="step-desc">Order Service queries Inventory Service (GET /inventory/products/:id)</p>
+                <p class="step-desc mono">order-service -&gt; inventory-service (GET /inventory/products/:id)</p>
               </div>
             </div>
 
@@ -502,7 +783,7 @@
                   <span>Stock Reservation</span>
                   <span class="step-status muted">Pending</span>
                 </div>
-                <p class="step-desc">Inventory reserves stock in PostgreSQL (POST /inventory/reserve)</p>
+                <p class="step-desc mono">inventory-service PostgreSQL lock (POST /inventory/reserve)</p>
               </div>
             </div>
 
@@ -510,10 +791,10 @@
               <div class="step-num">4</div>
               <div class="step-body">
                 <div class="step-top">
-                  <span>Payment Processing</span>
+                  <span>Payment Authorization</span>
                   <span class="step-status muted">Pending</span>
                 </div>
-                <p class="step-desc">Payment Service processes transaction (POST /payments)</p>
+                <p class="step-desc mono">order-service -&gt; payment-service (POST /payments)</p>
               </div>
             </div>
 
@@ -521,10 +802,10 @@
               <div class="step-num">5</div>
               <div class="step-body">
                 <div class="step-top">
-                  <span>Order Confirmation / Rollback</span>
+                  <span>Order Finalization / Compensation</span>
                   <span class="step-status muted">Pending</span>
                 </div>
-                <p class="step-desc">Confirms order or releases inventory on payment failure</p>
+                <p class="step-desc">Commits order record or triggers saga inventory release on payment failure</p>
               </div>
             </div>
           </div>
@@ -537,131 +818,163 @@
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">Fault Injection Controls (10 Scenarios)</h2>
-            <p class="subtitle">Enable faults on a target service to test live anomaly detection and RCA.</p>
+            <h2 class="panel-title">Fault Injection Profiles</h2>
+            <p class="subtitle">Inject runtime faults on any target microservice and observe telemetry propagation.</p>
           </div>
           <div class="row">
-            <label for="chaosTargetService" style="margin:0; font-size:12px;">Target Service:</label>
-            <select id="chaosTargetService" class="mono" style="width:auto; min-width:165px;">
+            <label for="chaosTargetService" style="margin:0; font-size:12px;">Target Service</label>
+            <select id="chaosTargetService" class="mono" style="width:auto; min-width:185px;">
               <option value="order-service">order-service (:3002)</option>
               <option value="inventory-service">inventory-service (:3003)</option>
               <option value="payment-service">payment-service (:3004)</option>
               <option value="user-service">user-service (:3001)</option>
               <option value="api-gateway">api-gateway (:3000)</option>
             </select>
-            <button onclick="resetAllChaos()" class="btn">Clear All Faults</button>
+            <button onclick="resetAllChaos()" class="btn">Clear All</button>
           </div>
         </div>
 
         <div class="grid-3">
           <div class="fault-card">
-            <div class="fault-card-top">
-              <span>1. High CPU Burn</span>
-              <input type="checkbox" id="fault_high_cpu" onchange="toggleFault('highCpu', this.checked)">
+            <div>
+              <div class="fault-card-top">
+                <span>CPU Saturation</span>
+                <input type="checkbox" id="fault_high_cpu" onchange="toggleFault('highCpu', this.checked)">
+              </div>
+              <p>Executes synchronous CPU spin loop per request to elevate processor load.</p>
             </div>
-            <p>Runs synchronous CPU loop per request to spike CPU usage.</p>
             <div class="slider-row">
-              <span>Duration:</span>
+              <span>Duration</span>
               <input type="range" id="cpu_duration" min="200" max="2000" step="100" value="500" onchange="updateFaultParam('highCpuDurationMs', Number(this.value))">
               <span id="cpu_val" class="mono">500ms</span>
             </div>
           </div>
 
           <div class="fault-card">
-            <div class="fault-card-top">
-              <span>2. Memory Spike</span>
-              <input type="checkbox" id="fault_high_mem" onchange="toggleFault('highMemory', this.checked)">
+            <div>
+              <div class="fault-card-top">
+                <span>Heap Memory Spike</span>
+                <input type="checkbox" id="fault_high_mem" onchange="toggleFault('highMemory', this.checked)">
+              </div>
+              <p>Allocates transient heap buffers per request to pressure garbage collection.</p>
             </div>
-            <p>Allocates temporary heap buffer per request to increase GC load.</p>
             <div class="slider-row">
-              <span>Size:</span>
+              <span>Buffer</span>
               <input type="range" id="mem_mb" min="50" max="300" step="25" value="100" onchange="updateFaultParam('highMemoryMb', Number(this.value))">
               <span id="mem_val" class="mono">100MB</span>
             </div>
           </div>
 
           <div class="fault-card">
-            <div class="fault-card-top">
-              <span>3. Gradual Memory Leak</span>
-              <input type="checkbox" id="fault_mem_leak" onchange="toggleFault('memoryLeak', this.checked)">
+            <div>
+              <div class="fault-card-top">
+                <span>Gradual Memory Leak</span>
+                <input type="checkbox" id="fault_mem_leak" onchange="toggleFault('memoryLeak', this.checked)">
+              </div>
+              <p>Retains 2 MB per request on heap without release until memory exhaustion.</p>
             </div>
-            <p>Retains 2MB per request until OOM condition.</p>
             <div class="slider-row" style="justify-content: space-between;">
-              <span>Leaked Buffer:</span>
+              <span>Retained Heap</span>
               <span id="leakedDisplay" class="mono">0 MB</span>
             </div>
           </div>
 
           <div class="fault-card">
-            <div class="fault-card-top">
-              <span>4. Artificial Latency</span>
-              <input type="checkbox" id="fault_latency" onchange="toggleFault('latency', this.checked)">
+            <div>
+              <div class="fault-card-top">
+                <span>Downstream Latency</span>
+                <input type="checkbox" id="fault_latency" onchange="toggleFault('latency', this.checked)">
+              </div>
+              <p>Injects bounded async network delay before response serialization.</p>
             </div>
-            <p>Adds async delay to downstream request handling.</p>
             <div class="slider-row">
-              <span>Delay:</span>
+              <span>Delay</span>
               <input type="range" id="latency_ms" min="500" max="4000" step="250" value="1500" onchange="updateFaultParam('latencyMs', Number(this.value))">
               <span id="latency_val" class="mono">1500ms</span>
             </div>
           </div>
 
           <div class="fault-card">
-            <div class="fault-card-top">
-              <span>5. Random HTTP 500s</span>
-              <input type="checkbox" id="fault_500" onchange="toggleFault('errorRate', this.checked ? 0.5 : 0.0)">
+            <div>
+              <div class="fault-card-top">
+                <span>HTTP 500 Fault Rate</span>
+                <input type="checkbox" id="fault_500" onchange="toggleFault('errorRate', this.checked ? 0.5 : 0.0)">
+              </div>
+              <p>Probabilistically aborts request handlers with 500 Internal Server Error.</p>
             </div>
-            <p>Probabilistically returns 500 Internal Server Error.</p>
             <div class="slider-row">
-              <span>Rate:</span>
+              <span>Ratio</span>
               <input type="range" id="error_rate" min="0.1" max="1.0" step="0.1" value="0.5" onchange="updateFaultParam('errorRate', Number(this.value))">
               <span id="error_val" class="mono">50%</span>
             </div>
           </div>
 
           <div class="fault-card">
-            <div class="fault-card-top">
-              <span>6. Database Failure</span>
-              <input type="checkbox" id="fault_db" onchange="toggleFault('dbFailure', this.checked)">
+            <div>
+              <div class="fault-card-top">
+                <span>Database Pool Failure</span>
+                <input type="checkbox" id="fault_db" onchange="toggleFault('dbFailure', this.checked)">
+              </div>
+              <p>Simulates PostgreSQL pool exhaustion and trips the /ready probe to 503.</p>
             </div>
-            <p>Simulates PostgreSQL connection failure and fails /ready check.</p>
-            <span class="muted mono">Target: PostgreSQL Pool</span>
-          </div>
-
-          <div class="fault-card">
-            <div class="fault-card-top">
-              <span>7. Payment Failure (402)</span>
-              <input type="checkbox" id="fault_payment" onchange="toggleFault('paymentFail', this.checked)">
-            </div>
-            <p>Declines transactions to trigger inventory saga rollback.</p>
-            <span class="muted mono">Triggers Stock Release</span>
-          </div>
-
-          <div class="fault-card">
-            <div class="fault-card-top">
-              <span>8. Inventory Timeout (504)</span>
-              <input type="checkbox" id="fault_inv_timeout" onchange="toggleFault('inventoryTimeout', this.checked)">
-            </div>
-            <p>Hangs inventory requests to trigger Gateway timeout.</p>
-            <span class="muted mono">Duration: 15,000ms</span>
-          </div>
-
-          <div class="fault-card">
-            <div class="fault-card-top">
-              <span>9. Service Down (503)</span>
-              <input type="checkbox" id="fault_503" onchange="toggleFault('serviceDown', this.checked)">
-            </div>
-            <p>Returns HTTP 503 Service Unavailable on all endpoints.</p>
-            <span class="muted mono">Simulates Crashed Service</span>
-          </div>
-
-          <div class="fault-card">
-            <div class="fault-card-top">
-              <span>10. Traffic Burst</span>
-              <button onclick="startTrafficBurst()" id="burstBtn" class="btn">Send 50 Reqs</button>
-            </div>
-            <p>Sends concurrent traffic to test saturation handling.</p>
             <div class="slider-row" style="justify-content: space-between;">
-              <span>Status:</span>
+              <span class="muted">Probe Effect</span>
+              <span class="mono">/ready -&gt; 503</span>
+            </div>
+          </div>
+
+          <div class="fault-card">
+            <div>
+              <div class="fault-card-top">
+                <span>Payment Decline (402)</span>
+                <input type="checkbox" id="fault_payment" onchange="toggleFault('paymentFail', this.checked)">
+              </div>
+              <p>Rejects transaction authorizations, forcing inventory saga compensation.</p>
+            </div>
+            <div class="slider-row" style="justify-content: space-between;">
+              <span class="muted">Saga Action</span>
+              <span class="mono">Stock Release</span>
+            </div>
+          </div>
+
+          <div class="fault-card">
+            <div>
+              <div class="fault-card-top">
+                <span>Inventory Timeout (504)</span>
+                <input type="checkbox" id="fault_inv_timeout" onchange="toggleFault('inventoryTimeout', this.checked)">
+              </div>
+              <p>Stalls inventory reservation handlers past the upstream gateway deadline.</p>
+            </div>
+            <div class="slider-row" style="justify-content: space-between;">
+              <span class="muted">Timeout Window</span>
+              <span class="mono">15,000ms</span>
+            </div>
+          </div>
+
+          <div class="fault-card">
+            <div>
+              <div class="fault-card-top">
+                <span>Service Unavailable (503)</span>
+                <input type="checkbox" id="fault_503" onchange="toggleFault('serviceDown', this.checked)">
+              </div>
+              <p>Returns HTTP 503 across all service routes to model process outage.</p>
+            </div>
+            <div class="slider-row" style="justify-content: space-between;">
+              <span class="muted">Condition</span>
+              <span class="mono">Full Outage</span>
+            </div>
+          </div>
+
+          <div class="fault-card">
+            <div>
+              <div class="fault-card-top">
+                <span>Concurrent Traffic Burst</span>
+                <button onclick="startTrafficBurst()" id="burstBtn" class="btn btn-sm">Send 50 Reqs</button>
+              </div>
+              <p>Dispatches 50 concurrent order requests to measure saturation behavior.</p>
+            </div>
+            <div class="slider-row" style="justify-content: space-between;">
+              <span>State</span>
               <span id="burstStatus" class="mono">Idle</span>
             </div>
           </div>
@@ -674,10 +987,10 @@
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">Live Discovered Services &amp; Health Probes</h2>
-            <p class="subtitle">Rendered dynamically from active target project (/health, /ready, /metrics).</p>
+            <h2 class="panel-title">Service Endpoints &amp; Health Probes</h2>
+            <p class="subtitle">Live discovery via /health, /ready, and /metrics polling from active project endpoints.</p>
           </div>
-          <span id="topologyProjectBadge" class="tag mono">Active: checking...</span>
+          <span id="topologyProjectBadge" class="tag">Active: checking...</span>
         </div>
 
         <div id="servicesHealthGrid" class="grid-3">
@@ -688,14 +1001,14 @@
 
     <!-- TAB 4: TELEMETRY & LOGS -->
     <main id="view-telemetry" class="tab-content hidden">
-      <div class="grid-3" style="margin-bottom: 16px;">
+      <div class="grid-3" style="margin-bottom: 18px;">
         <div class="stat-box">
-          <div class="stat-label">Throughput Rate</div>
+          <div class="stat-label">Request Throughput</div>
           <div id="metricRps" class="stat-val">0.0 <span class="muted">req/s</span></div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">Error Rate</div>
-          <div id="metricErrorRate" class="stat-val">0.0% <span class="muted">5xx</span></div>
+          <div class="stat-label">HTTP Error Rate</div>
+          <div id="metricErrorRate" class="stat-val">0.0% <span class="muted">5xx/err</span></div>
         </div>
         <div class="stat-box">
           <div class="stat-label">Avg / p95 Latency</div>
@@ -705,8 +1018,11 @@
 
       <div class="panel">
         <div class="panel-header">
-          <h2 class="panel-title">Live Structured Log Stream</h2>
-          <button onclick="clearLogs()" class="btn">Clear</button>
+          <div>
+            <h2 class="panel-title">Structured Event Logs</h2>
+            <p class="subtitle">Aggregated request traces, warning emissions, and probe status transitions.</p>
+          </div>
+          <button onclick="clearLogs()" class="btn btn-sm">Clear Buffer</button>
         </div>
         <div id="logStream" class="log-list">
           <div class="log-entry muted">Waiting for live logs from connected project...</div>
@@ -716,22 +1032,22 @@
 
     <!-- TAB 5: UNIVERSAL ARBITRARY PROJECT RCA -->
     <main id="view-universal" class="tab-content hidden">
+      <input type="hidden" id="k8sTargetNs" value="rca-microservices">
+
+      <!-- Target Connection & Fault Controls -->
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">Universal RCA &amp; Unmanaged Project Connector</h2>
-            <p class="subtitle">Connect to any external HTTP services, Docker Compose / project folder, or Kubernetes namespace.</p>
+            <h2 class="panel-title">Target Discovery &amp; Fault Trigger</h2>
+            <p class="subtitle">Attach HTTP endpoints, local Compose manifests, Docker containers, or Kubernetes namespaces.</p>
           </div>
-          <span class="tag">Referee API: :8081</span>
+          <span id="connectedProjectStatus" class="tag">Connected: local-cluster (Built-in)</span>
         </div>
 
-        <input type="hidden" id="k8sTargetNs" value="rca-microservices">
-
-        <!-- Step 1: Connect Target Project -->
-        <div style="padding: 14px; border: 1px solid #e4e4e7; border-radius: 4px; background: #fafafa; margin-bottom: 16px;">
-          <div class="grid-3 form-group" style="margin-bottom: 10px;">
+        <div class="connector-box">
+          <div class="grid-3 form-group" style="margin-bottom: 12px;">
             <div>
-              <label for="unmanagedModeSelect">Connection Mode</label>
+              <label for="unmanagedModeSelect">Discovery Mode</label>
               <select id="unmanagedModeSelect" onchange="onUnmanagedModeChange()">
                 <option value="http">HTTP Services (URLs / Ports)</option>
                 <option value="compose">Folder / Compose / Manifest</option>
@@ -747,22 +1063,20 @@
             </div>
 
             <div id="wrapDepsInput">
-              <label for="unmanagedDepsInput">Dependencies (Optional)</label>
+              <label for="unmanagedDepsInput">Call Graph Edges (Optional)</label>
               <input type="text" id="unmanagedDepsInput" value="" class="mono" placeholder="Auto-inferred (or e.g. gateway->api)">
             </div>
           </div>
 
-          <div class="row-wrap" style="gap: 8px;">
+          <div class="row-wrap">
             <button onclick="connectArbitraryProject()" id="btnConnectProject" class="btn btn-primary">Connect &amp; Discover</button>
             <button onclick="disconnectArbitraryProject()" id="btnDisconnectProject" class="btn">Use Built-in Cluster</button>
-            <span id="connectedProjectStatus" class="tag mono" style="margin-left: auto;">Connected: local-cluster (Built-in)</span>
           </div>
-          <div id="connectedTopologySummary" class="muted mono" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid #e4e4e7; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+          <div id="connectedTopologySummary" class="topology-edge-bar muted mono">
             Edges: api-gateway -&gt; order-service, api-gateway -&gt; user-service, order-service -&gt; inventory-service, order-service -&gt; payment-service
           </div>
         </div>
 
-        <!-- Step 2: Select Target & Fault -->
         <div class="grid-equal-2 form-group" style="margin-bottom: 14px;">
           <div>
             <label for="k8sTargetDeploy">Target Service</label>
@@ -776,7 +1090,7 @@
           </div>
 
           <div>
-            <label for="k8sFaultSelect">Chaos Fault Type</label>
+            <label for="k8sFaultSelect">Fault Profile</label>
             <select id="k8sFaultSelect" class="mono">
               <option value="db-failure">db-failure (DB / Ready 503)</option>
               <option value="inventory-timeout">inventory-timeout (Hang 504)</option>
@@ -792,101 +1106,100 @@
           </div>
         </div>
 
-        <div class="row-wrap" style="padding: 10px 0; border-top: 1px solid #e4e4e7; border-bottom: 1px solid #e4e4e7; margin-bottom: 16px;">
-          <button onclick="triggerUniversalChaos()" id="btnUniversalInject" class="btn btn-danger">1. Inject Chaos</button>
-          <button onclick="runMultimodalRca()" id="btnRunRca" class="btn btn-primary">2. Run RCA Analysis</button>
-          <button onclick="simulateRcaPrediction()" class="btn">3. Evaluate Prediction</button>
+        <div class="action-bar">
+          <button onclick="triggerUniversalChaos()" id="btnUniversalInject" class="btn btn-danger">Inject Fault</button>
+          <button onclick="runMultimodalRca()" id="btnRunRca" class="btn btn-primary">Analyze Root Cause</button>
+          <button onclick="simulateRcaPrediction()" class="btn">Record Trial</button>
           <button onclick="toggleAutoPilot()" id="btnAutoPilot" class="btn">Auto-Pilot: OFF</button>
-          <button onclick="restoreUniversalHealth()" class="btn" style="margin-left: auto;">Restore Cluster</button>
+          <button onclick="restoreUniversalHealth()" class="btn" style="margin-left: auto;">Restore Health</button>
         </div>
+      </div>
 
-        <!-- RCA Diagnostic Panel -->
-        <div id="liveRcaDiagnosisPanel" class="panel" style="background:#fafafa; margin-bottom: 16px;">
-          <div class="panel-header">
-            <div>
-              <span class="muted uppercase">RCA Diagnostic Output</span>
-              <h3 id="rcaDiagnosisTitle" style="margin: 2px 0 0 0; font-size: 16px;">
-                Status: <span id="rcaCulpritName" class="mono text-ok">Waiting for Live Scan</span>
-              </h3>
-            </div>
-            <div class="row">
-              <span id="rcaConfidenceBadge" class="tag">Idle</span>
-              <button onclick="executeSelfHealing()" id="btnSelfHeal" class="btn">Execute Self-Healing</button>
-            </div>
+      <!-- Root Cause Diagnosis Panel -->
+      <div id="liveRcaDiagnosisPanel" class="panel">
+        <div class="panel-header">
+          <div>
+            <span class="section-kicker">Root Cause Analysis</span>
+            <h3 id="rcaDiagnosisTitle" style="margin: 2px 0 0 0; font-size: 15.5px; font-weight: 600;">
+              Status: <span id="rcaCulpritName" class="mono text-ok">Waiting for Live Scan</span>
+            </h3>
           </div>
-
-          <div class="chain-box">
-            <div class="muted" style="margin-bottom: 6px;">Causal Propagation Path (Ingress -&gt; Symptom -&gt; Root Cause):</div>
-            <div id="causalChainDisplay" class="row-wrap">
-              <span class="chain-node">Run RCA Analysis to trace live dependencies</span>
-            </div>
-          </div>
-
-          <div class="grid-3">
-            <div class="service-card">
-              <div style="font-weight: 600; font-size: 12px; margin-bottom: 4px;">Metrics Signal</div>
-              <p id="evidenceMetrics" class="muted mono" style="margin:0;">No live metrics scanned yet.</p>
-            </div>
-            <div class="service-card">
-              <div style="font-weight: 600; font-size: 12px; margin-bottom: 4px;">Logs Signal</div>
-              <p id="evidenceLogs" class="muted mono" style="margin:0;">No live log anomalies scanned yet.</p>
-            </div>
-            <div class="service-card">
-              <div style="font-weight: 600; font-size: 12px; margin-bottom: 4px;">Events / Trace Signal</div>
-              <p id="evidenceTraces" class="muted mono" style="margin:0;">No warning events scanned yet.</p>
-            </div>
+          <div class="row">
+            <span id="rcaConfidenceBadge" class="tag">Idle</span>
+            <button onclick="executeSelfHealing()" id="btnSelfHeal" class="btn">Execute Remediation</button>
           </div>
         </div>
 
-        <!-- Evaluation Scorecard -->
-        <div class="grid-4" style="margin-bottom: 16px;">
-          <div class="stat-box">
-            <div class="stat-label">Top-1 Accuracy</div>
-            <div id="scoreTop1" class="stat-val">--</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Top-3 Accuracy</div>
-            <div id="scoreTop3" class="stat-val">--</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Avg Time to Detect (TTD)</div>
-            <div id="scoreTTD" class="stat-val">--</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Avg Time to Localize (TTL)</div>
-            <div id="scoreTTL" class="stat-val">--</div>
+        <div class="chain-box">
+          <div class="muted" style="margin-bottom: 8px;">Causal Propagation Path (Ingress -&gt; Symptom -&gt; Root Cause)</div>
+          <div id="causalChainDisplay" class="row-wrap">
+            <span class="chain-node">Run Root Cause Analysis to trace live dependencies</span>
           </div>
         </div>
 
-        <!-- Evaluation Table -->
-        <div style="border: 1px solid #d4d4d8; border-radius: 4px; overflow: hidden;">
-          <div style="padding: 10px 12px; background: #f4f4f5; border-bottom: 1px solid #d4d4d8; display: flex; justify-content: space-between; font-size: 12px;">
-            <strong>Live Evaluation Trials</strong>
-            <span id="evalCountBadge" class="mono muted">Total Trials: 0</span>
+        <div class="grid-3">
+          <div class="service-card">
+            <div style="font-weight: 600; font-size: 12px; margin-bottom: 6px;">Metrics Signal</div>
+            <p id="evidenceMetrics" class="muted mono" style="margin:0;">No live metrics scanned yet.</p>
           </div>
-          <div style="overflow-x: auto;">
-            <table>
-              <thead>
-                <tr>
-                  <th>Trial</th>
-                  <th>Namespace</th>
-                  <th>Fault</th>
-                  <th>Ground Truth</th>
-                  <th>Prediction</th>
-                  <th>Result</th>
-                  <th>TTD</th>
-                  <th>TTL</th>
-                </tr>
-              </thead>
-              <tbody id="evalTableBody" class="mono">
-                <tr>
-                  <td colspan="8" class="muted">No live trials recorded yet. Inject chaos and run RCA to record real trials.</td>
-                </tr>
-              </tbody>
-            </table>
+          <div class="service-card">
+            <div style="font-weight: 600; font-size: 12px; margin-bottom: 6px;">Logs Signal</div>
+            <p id="evidenceLogs" class="muted mono" style="margin:0;">No live log anomalies scanned yet.</p>
+          </div>
+          <div class="service-card">
+            <div style="font-weight: 600; font-size: 12px; margin-bottom: 6px;">Events / Trace Signal</div>
+            <p id="evidenceTraces" class="muted mono" style="margin:0;">No warning events scanned yet.</p>
           </div>
         </div>
+      </div>
 
+      <!-- Evaluation Summary -->
+      <div class="grid-4" style="margin-bottom: 18px;">
+        <div class="stat-box">
+          <div class="stat-label">Top-1 Accuracy</div>
+          <div id="scoreTop1" class="stat-val">--</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Top-3 Accuracy</div>
+          <div id="scoreTop3" class="stat-val">--</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Mean Time to Detect</div>
+          <div id="scoreTTD" class="stat-val">--</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Mean Time to Localize</div>
+          <div id="scoreTTL" class="stat-val">--</div>
+        </div>
+      </div>
+
+      <!-- Live Evaluation Trials Table -->
+      <div class="table-wrap">
+        <div class="table-header">
+          <strong>Evaluation Trials</strong>
+          <span id="evalCountBadge" class="mono muted">Total Trials: 0</span>
+        </div>
+        <div style="overflow-x: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Trial</th>
+                <th>Namespace</th>
+                <th>Fault</th>
+                <th>Ground Truth</th>
+                <th>Prediction</th>
+                <th>Result</th>
+                <th>TTD</th>
+                <th>TTL</th>
+              </tr>
+            </thead>
+            <tbody id="evalTableBody" class="mono">
+              <tr>
+                <td colspan="8" class="muted">No live trials recorded yet. Inject a fault and run analysis to record trials.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </main>
   </div>
