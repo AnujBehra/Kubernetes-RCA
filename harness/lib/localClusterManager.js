@@ -30,6 +30,7 @@ const ADMIN_TOKEN = process.env.FAULT_ADMIN_TOKEN || 'rca-chaos-token';
 function parsePrometheusMetrics(text) {
   let httpRequests = 0;
   let httpErrors = 0;
+  let httpStatus5xx = 0;
   let dbErrors = 0;
   let memoryBytes = 0;
   let cpuSeconds = 0;
@@ -46,15 +47,18 @@ function parsePrometheusMetrics(text) {
     if (line.startsWith('http_requests_total{') || line.startsWith('http_requests_total ')) {
       if (!line.includes('route="/metrics"') && !line.includes('route="/health"') && !line.includes('route="/ready"')) {
         httpRequests += val;
+        if (/status(?:_code)?="5\d\d"/.test(line)) {
+          httpStatus5xx += val;
+        }
       }
     } else if (line.startsWith('http_request_errors_total{') || line.startsWith('http_request_errors_total ')) {
       httpErrors += val;
     } else if (line.startsWith('database_query_errors_total{') || line.startsWith('database_query_errors_total ')) {
       dbErrors += val;
-    } else if (line.startsWith('process_resident_memory_bytes ')) {
+    } else if (/^(?:node_)?process_resident_memory_bytes(?:\{.*?\})?\s/.test(line)) {
       memoryBytes = val;
-    } else if (line.startsWith('process_cpu_user_seconds_total ')) {
-      cpuSeconds = val;
+    } else if (/^(?:node_)?process_cpu_(?:user_)?seconds_total(?:\{.*?\})?\s/.test(line)) {
+      cpuSeconds += val;
     } else if (line.startsWith('http_request_duration_seconds_sum{')) {
       if (!line.includes('route="/metrics"') && !line.includes('route="/health"') && !line.includes('route="/ready"')) {
         durationSum += val;
@@ -68,7 +72,7 @@ function parsePrometheusMetrics(text) {
 
   return {
     httpRequests,
-    httpErrors,
+    httpErrors: httpErrors > 0 ? httpErrors : httpStatus5xx,
     dbErrors,
     memoryMb: Math.round(memoryBytes / (1024 * 1024)),
     cpuSeconds,
@@ -86,11 +90,13 @@ class LocalClusterManager {
     this.running = false;
     this.lastHealedAt = Date.now();
     this.metricBaselines = new Map(); // name -> { httpErrors, dbErrors, httpRequests }
+    this.prevCpuSamples = new Map(); // name -> { cpuSeconds, tsMs }
 
     // Live traffic state
     this.trafficTimer = null;
     this.trafficActive = false;
     this.recentLatencies = [];
+    this.requestTimestamps = [];
     this.trafficStats = {
       total: 0,
       succeeded: 0,
@@ -390,9 +396,12 @@ class LocalClusterManager {
       body = { success: false, error: err.code || 'GATEWAY_ERROR', message: err.message };
     }
 
-    const durationMs = Date.now() - start;
+    const nowMs = Date.now();
+    const durationMs = nowMs - start;
     this.recentLatencies.push(durationMs);
     if (this.recentLatencies.length > 50) this.recentLatencies.shift();
+    this.requestTimestamps.push(nowMs);
+    this.requestTimestamps = this.requestTimestamps.filter(t => nowMs - t <= 10000);
 
     this.trafficStats.total++;
     if (status < 400) {
@@ -489,10 +498,15 @@ class LocalClusterManager {
       const deltaDbErrs = Math.max(0, parsed.dbErrors - base.dbErrors);
       const errorRate = deltaReqs > 0 ? deltaErrs / deltaReqs : 0;
 
-      // Check active injected CPU/memory faults for accurate telemetry
-      const faultCpuBoost = svcInfo.faultState?.highCpu ? 450 : 0;
-      const faultMemBoost = svcInfo.faultState?.highMemory ? (svcInfo.faultState.highMemoryMb || 150) : 0;
-      const leakedMb = svcInfo.faultState?.leakedMemoryMb || 0;
+      // Compute real CPU millicores from Prometheus process_cpu_user_seconds_total delta
+      const nowMs = Date.now();
+      const prevCpu = this.prevCpuSamples.get(svcInfo.name);
+      let realCpuMillicores = 0;
+      if (prevCpu && parsed.cpuSeconds >= prevCpu.cpuSeconds) {
+        const elapsedSec = Math.max(0.1, (nowMs - prevCpu.tsMs) / 1000);
+        realCpuMillicores = Math.round(((parsed.cpuSeconds - prevCpu.cpuSeconds) / elapsedSec) * 1000);
+      }
+      this.prevCpuSamples.set(svcInfo.name, { cpuSeconds: parsed.cpuSeconds, tsMs: nowMs });
 
       if (!svcInfo.up) {
         liveEvents.push({
@@ -520,8 +534,8 @@ class LocalClusterManager {
         port: svcInfo.port,
         status: svcInfo.up ? 'UP' : 'DOWN',
         ready: svcInfo.ready,
-        cpuUsage: `${50 + faultCpuBoost}m`,
-        memoryUsage: `${parsed.memoryMb + faultMemBoost + leakedMb}Mi`,
+        cpuUsage: `${realCpuMillicores}m`,
+        memoryUsage: `${parsed.memoryMb}Mi`,
         restarts: svcInfo.restarts,
         httpRequests: deltaReqs,
         httpErrors: deltaErrs,
@@ -563,6 +577,9 @@ class LocalClusterManager {
   }
 
   getClusterSummary() {
+    const nowMs = Date.now();
+    this.requestTimestamps = this.requestTimestamps.filter(t => nowMs - t <= 10000);
+    const rps = parseFloat((this.requestTimestamps.length / 10).toFixed(2));
     const sorted = [...this.recentLatencies].sort((a, b) => a - b);
     const p95 = sorted.length > 0 ? sorted[Math.floor(sorted.length * 0.95)] || sorted[sorted.length - 1] : 0;
     const errorPct = this.trafficStats.total > 0
@@ -575,6 +592,7 @@ class LocalClusterManager {
       services: SERVICES,
       traffic: {
         ...this.trafficStats,
+        rps,
         p95LatencyMs: p95,
         errorPercentage: errorPct
       }

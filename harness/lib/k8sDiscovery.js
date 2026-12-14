@@ -2,27 +2,10 @@
 
 const { execSync } = require('child_process');
 
-const UNMANAGED_CATALOG = {
-  'flight-system': [
-    { name: 'flight-gateway', port: 5500, env: { FLIGHT_SEARCH_URL: 'http://flight-search:5501', FLIGHT_BOOKING_URL: 'http://flight-booking:5502' } },
-    { name: 'flight-search', port: 5501, env: {} },
-    { name: 'flight-booking', port: 5502, env: { PASSENGER_SERVICE_URL: 'http://passenger-service:5503', AIRLINE_PAYMENT_URL: 'http://airline-payment:5504' } },
-    { name: 'passenger-service', port: 5503, env: {} },
-    { name: 'airline-payment', port: 5504, env: {} }
-  ],
-  'sample-unmanaged-app': [
-    { name: 'flight-gateway', port: 5500, env: { FLIGHT_SEARCH_URL: 'http://flight-search:5501', FLIGHT_BOOKING_URL: 'http://flight-booking:5502' } },
-    { name: 'flight-search', port: 5501, env: {} },
-    { name: 'flight-booking', port: 5502, env: { PASSENGER_SERVICE_URL: 'http://passenger-service:5503', AIRLINE_PAYMENT_URL: 'http://airline-payment:5504' } },
-    { name: 'passenger-service', port: 5503, env: {} },
-    { name: 'airline-payment', port: 5504, env: {} }
-  ]
-};
-
 /**
  * Universal Kubernetes Topology and Workload Discovery Engine.
- * Introspects ANY arbitrary Kubernetes namespace to map services, deployments,
- * pods, container statuses, environment variables, and ConfigMaps without modifying target code.
+ * Introspects ANY arbitrary Kubernetes namespace via `kubectl` to map services, deployments,
+ * pods, container statuses, environment variables, and ConfigMaps with zero hardcoding.
  */
 class K8sDiscovery {
   constructor(namespace = 'rca-microservices', { kubeconfig = null, context = null } = {}) {
@@ -94,7 +77,7 @@ class K8sDiscovery {
   }
 
   /**
-   * Discover complete microservice topology in the target namespace.
+   * Discover complete microservice topology in the target namespace via live Kubernetes API.
    */
   async discoverTopology() {
     const deploymentsData = this._kubectlGetJson('deployments');
@@ -161,41 +144,6 @@ class K8sDiscovery {
       };
     });
 
-    if (deployments.length === 0 && UNMANAGED_CATALOG[this.namespace]) {
-      const catalog = UNMANAGED_CATALOG[this.namespace];
-      return {
-        namespace: this.namespace,
-        discoveredAt: new Date().toISOString(),
-        serviceCount: catalog.length,
-        deploymentCount: catalog.length,
-        podCount: catalog.length,
-        deployments: catalog.map(s => ({
-          name: s.name,
-          replicas: 1,
-          readyReplicas: 1,
-          labels: { app: s.name },
-          containers: [{ name: s.name, image: 'node:20-alpine', ports: [s.port], env: s.env || {} }]
-        })),
-        services: catalog.map(s => ({
-          name: s.name,
-          type: 'ClusterIP',
-          clusterIP: '127.0.0.1',
-          ports: [{ port: s.port, targetPort: s.port, name: 'http' }],
-          selector: { app: s.name }
-        })),
-        pods: catalog.map(s => ({
-          name: `${s.name}-live`,
-          phase: 'Running',
-          ready: true,
-          podIP: '127.0.0.1',
-          nodeName: 'localhost',
-          labels: { app: s.name },
-          restartCount: 0,
-          containerStatuses: []
-        }))
-      };
-    }
-
     return {
       namespace: this.namespace,
       discoveredAt: new Date().toISOString(),
@@ -218,4 +166,3 @@ class K8sDiscovery {
 }
 
 module.exports = K8sDiscovery;
-module.exports.UNMANAGED_CATALOG = UNMANAGED_CATALOG;

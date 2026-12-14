@@ -134,9 +134,9 @@ class MultimodalRcaEngine {
       } else if (/payment.*declined|payment_fail|PAYMENT_FAILED/i.test(line)) {
         weight = 4.5;
         scores[svc].inferredFaultType = 'payment_failure';
-      } else if (/inventory.*timeout|inventory_timeout/i.test(line)) {
+      } else if (/downstream.*timeout|service.*timeout|inventory.*timeout|request.*hang|timeout_fault/i.test(line)) {
         weight = 4.5;
-        scores[svc].inferredFaultType = 'inventory_timeout';
+        scores[svc].inferredFaultType = 'service_timeout';
       } else if (/FATAL|PANIC|SIGKILL|SIGSEGV|OOM|OutOfMemoryError/i.test(line)) {
         weight = 4.0;
         scores[svc].inferredFaultType = 'pod_crash';

@@ -213,17 +213,22 @@ test('Dashboard UI inline script parses cleanly with valid JavaScript syntax', (
 });
 
 test('Unmanaged Project (flight-system) - Discovery and RCA Causal Path Localization', async () => {
-  const K8sDiscovery = require('../harness/lib/k8sDiscovery');
+  const path = require('path');
   const UnmanagedConnector = require('../harness/lib/unmanagedConnector');
 
-  const discovery = new K8sDiscovery('flight-system');
-  const topology = await discovery.discoverTopology();
-  assert.equal(topology.namespace, 'flight-system');
-  assert.equal(topology.deployments.length, 5);
-  assert.ok(topology.deployments.some(d => d.name === 'airline-payment'));
-  assert.ok(topology.deployments.some(d => d.name === 'flight-booking'));
+  const unmanagedDir = path.resolve(__dirname, '../../sample-unmanaged-app');
+  const connector = new UnmanagedConnector();
+  const loaded = connector.loadProjectConfig(unmanagedDir);
+  assert.equal(loaded.namespace, 'flight-system');
+  assert.equal(loaded.targets.length, 5);
+  assert.ok(loaded.targets.some(t => t.name === 'airline-payment'));
+  assert.ok(loaded.targets.some(t => t.name === 'flight-booking'));
+  assert.ok(loaded.dependencies.some(e => e.source === 'flight-booking' && e.target === 'airline-payment'));
 
-  const connector = new UnmanagedConnector({ namespace: 'flight-system' });
+  const topology = {
+    deployments: loaded.targets.map(t => ({ name: t.name, replicas: 1 }))
+  };
+  connector.explicitDependencies = loaded.dependencies;
   const graph = await connector.inferDependencyGraph(topology);
   assert.ok(graph.edges.some(e => e.source === 'flight-booking' && e.target === 'airline-payment'));
 

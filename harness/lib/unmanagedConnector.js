@@ -5,7 +5,6 @@ const path = require('path');
 const { execSync } = require('child_process');
 const axios = require('axios');
 const K8sDiscovery = require('./k8sDiscovery');
-const { UNMANAGED_CATALOG } = require('./k8sDiscovery');
 const LogHarvester = require('./logHarvester');
 const UniversalChaos = require('./universalChaos');
 const { parsePrometheusMetrics } = require('./localClusterManager');
@@ -47,6 +46,8 @@ class UnmanagedConnector {
     this.registeredTargets = new Map();
     this.explicitDependencies = [];
     this.metricBaselines = new Map();
+    this.prevCpuSamples = new Map();
+    this.prevTrafficSample = null;
     this.pushedTelemetry = {
       metrics: new Map(),
       logs: [],
@@ -617,6 +618,8 @@ class UnmanagedConnector {
     this.registeredTargets.clear();
     this.explicitDependencies = [];
     this.metricBaselines.clear();
+    this.prevCpuSamples.clear();
+    this.prevTrafficSample = null;
 
     let resolvedTargets = [];
     let resolvedDeps = [];
@@ -640,22 +643,6 @@ class UnmanagedConnector {
 
     if (mode === 'docker' && resolvedTargets.length === 0) {
       resolvedTargets.push(...this.discoverDockerContainers());
-    }
-
-    // Backwards-compatible preset support when explicitly pointing to sample flight-system without URLs
-    if (resolvedTargets.length === 0 && (this.namespace === 'flight-system' || this.namespace === 'sample-unmanaged-app')) {
-      const k8sCheck = this.discovery._kubectlGetJson('deployments');
-      if (!k8sCheck.items || k8sCheck.items.length === 0) {
-        resolvedTargets = (UNMANAGED_CATALOG['flight-system'] || []).map(s =>
-          this._normalizeTargetDescriptor({ name: s.name, port: s.port })
-        );
-        resolvedDeps = [
-          { source: 'flight-gateway', target: 'flight-search', type: 'http' },
-          { source: 'flight-gateway', target: 'flight-booking', type: 'http' },
-          { source: 'flight-booking', target: 'passenger-service', type: 'http' },
-          { source: 'flight-booking', target: 'airline-payment', type: 'http' }
-        ];
-      }
     }
 
     if (resolvedTargets.length > 0) {
@@ -1069,7 +1056,7 @@ class UnmanagedConnector {
       }
 
       const probeLatencyMs = Date.now() - probeStart;
-      let parsed = { httpRequests: 0, httpErrors: 0, dbErrors: 0, memoryMb: 0, avgLatencyMs: 0 };
+      let parsed = { httpRequests: 0, httpErrors: 0, dbErrors: 0, memoryMb: 0, cpuSeconds: 0, avgLatencyMs: 0 };
 
       if (up) {
         try {
@@ -1093,6 +1080,7 @@ class UnmanagedConnector {
               service: target.name,
               line,
               level: lvl,
+              timestamp: l.timestamp || l.time || new Date().toISOString(),
               isAnomaly: isAnom
             });
           }
@@ -1113,6 +1101,16 @@ class UnmanagedConnector {
       const deltaDbErrs = Math.max(0, parsed.dbErrors - base.dbErrors);
       const errorRate = deltaReqs > 0 ? deltaErrs / deltaReqs : 0;
       const effectiveLatency = Math.max(Math.round(parsed.avgLatencyMs || 0), up ? probeLatencyMs : 0);
+
+      // Compute real CPU millicores from Prometheus CPU counter delta
+      const nowMs = Date.now();
+      const prevCpu = this.prevCpuSamples.get(target.name);
+      let realCpuMillicores = 0;
+      if (prevCpu && parsed.cpuSeconds >= prevCpu.cpuSeconds) {
+        const elapsedSec = Math.max(0.1, (nowMs - prevCpu.tsMs) / 1000);
+        realCpuMillicores = Math.round(((parsed.cpuSeconds - prevCpu.cpuSeconds) / elapsedSec) * 1000);
+      }
+      this.prevCpuSamples.set(target.name, { cpuSeconds: parsed.cpuSeconds || 0, tsMs: nowMs });
 
       if (!up) {
         warningEvents.push({
@@ -1142,8 +1140,8 @@ class UnmanagedConnector {
         port: target.port,
         status: up ? 'UP' : 'DOWN',
         ready: isReady,
-        cpuUsage: pushedOverrides.cpuUsage || '50m',
-        memoryUsage: pushedOverrides.memoryUsage || (parsed.memoryMb ? `${parsed.memoryMb}Mi` : '64Mi'),
+        cpuUsage: pushedOverrides.cpuUsage || `${realCpuMillicores}m`,
+        memoryUsage: pushedOverrides.memoryUsage || `${parsed.memoryMb || 0}Mi`,
         restarts: up ? 0 : 1,
         httpRequests: deltaReqs,
         httpErrors: pushedOverrides.httpErrors ?? deltaErrs,
@@ -1266,6 +1264,24 @@ class UnmanagedConnector {
       logs: recentLogs
     });
 
+    // Aggregate real live summary across all discovered/probed services
+    const totalRequests = normalizedMetrics.reduce((acc, m) => acc + (m.httpRequests || 0), 0);
+    const totalErrors = normalizedMetrics.reduce((acc, m) => acc + (m.httpErrors || 0) + (m.dbErrors || 0), 0);
+    const avgLatencyMs = normalizedMetrics.length > 0
+      ? Math.round(normalizedMetrics.reduce((acc, m) => acc + (m.avgLatencyMs || 0), 0) / normalizedMetrics.length)
+      : 0;
+    const errorPercentage = totalRequests > 0
+      ? ((totalErrors / totalRequests) * 100).toFixed(1)
+      : (activeAnomalies.length > 0 ? '100.0' : '0.0');
+
+    const nowTs = Date.now();
+    let liveRps = 0;
+    if (this.prevTrafficSample && totalRequests >= this.prevTrafficSample.totalRequests) {
+      const dt = Math.max(0.5, (nowTs - this.prevTrafficSample.ts) / 1000);
+      liveRps = parseFloat(((totalRequests - this.prevTrafficSample.totalRequests) / dt).toFixed(2));
+    }
+    this.prevTrafficSample = { totalRequests, ts: nowTs };
+
     return {
       mode: this.connectionMode,
       connectedNamespace: this.namespace,
@@ -1273,6 +1289,13 @@ class UnmanagedConnector {
       clusterStatus: activeAnomalies.length > 0 ? 'ANOMALY_DETECTED' : 'HEALTHY',
       anomalyCount: activeAnomalies.length,
       activeAnomalies,
+      liveSummary: {
+        totalRequests,
+        totalErrors,
+        errorPercentage,
+        avgLatencyMs,
+        rps: liveRps
+      },
       topology: {
         deployments: topology.deployments,
         services: topology.services,

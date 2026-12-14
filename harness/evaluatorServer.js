@@ -122,12 +122,41 @@ function createEvaluatorServer({
   app.get('/api/demo/status', async (req, res) => {
     const summary = localCluster.getClusterSummary();
     const serviceHealth = localCluster.isRunning() ? await localCluster.getServiceHealthList() : [];
+    const unmanagedConnected = connector.registeredTargets.size > 0 || !isLocalMode();
+    let unmanaged = null;
+
+    if (unmanagedConnected && connector.registeredTargets.size > 0) {
+      try {
+        const snap = await connector.getMultimodalSnapshot();
+        unmanaged = {
+          mode: snap.mode,
+          namespace: snap.connectedNamespace,
+          clusterStatus: snap.clusterStatus,
+          liveSummary: snap.liveSummary,
+          serviceHealth: (snap.metrics || []).map(m => ({
+            name: m.serviceName || m.podName,
+            port: m.port || null,
+            url: m.url || null,
+            up: m.status === 'UP',
+            ready: m.ready !== false,
+            cpuUsage: m.cpuUsage,
+            memoryUsage: m.memoryUsage,
+            httpErrors: m.httpErrors || 0,
+            dbErrors: m.dbErrors || 0,
+            avgLatencyMs: m.avgLatencyMs || 0
+          })),
+          inferredDependencies: snap.topology?.inferredDependencies || []
+        };
+      } catch (_) {}
+    }
+
     res.json({
       success: true,
       data: {
         ...summary,
         serviceHealth,
-        activeChaos: localActiveChaos
+        activeChaos: localActiveChaos,
+        unmanaged
       }
     });
   });
@@ -345,7 +374,13 @@ function createEvaluatorServer({
     if (service) {
       logs = logs.filter(l => (l.serviceName || l.service) === service);
     }
-    return res.json({ success: true, count: logs.slice(0, lim).length, data: logs.slice(0, lim) });
+    return res.json({
+      success: true,
+      mode: snapshot.mode || connector.connectionMode,
+      liveSummary: snapshot.liveSummary || null,
+      count: logs.slice(0, lim).length,
+      data: logs.slice(0, lim)
+    });
   });
 
   // Query live Kubernetes warning events
