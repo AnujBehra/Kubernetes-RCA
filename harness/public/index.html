@@ -2186,6 +2186,15 @@
         liveDemoRunning = Boolean(data.running);
         liveTrafficOn = Boolean(data.trafficActive);
 
+        if (typeof data.autoPilotActive === 'boolean') {
+          autoPilotSentinelActive = data.autoPilotActive;
+          const apBtn = document.getElementById('btnAutoPilot');
+          if (apBtn) {
+            apBtn.innerText = autoPilotSentinelActive ? 'Auto-Pilot: ON' : 'Auto-Pilot: OFF';
+            apBtn.className = autoPilotSentinelActive ? 'btn btn-accent' : 'btn';
+          }
+        }
+
         if (data.unmanaged && Array.isArray(data.unmanaged.serviceHealth)) {
           connectedArbitraryActive = true;
         }
@@ -3044,6 +3053,7 @@
       autoPilotSentinelActive = !autoPilotSentinelActive;
       const btn = document.getElementById('btnAutoPilot');
       btn.innerText = autoPilotSentinelActive ? 'Auto-Pilot: ON' : 'Auto-Pilot: OFF';
+      btn.className = autoPilotSentinelActive ? 'btn btn-accent' : 'btn';
       appendLog('info', 'auto-pilot', `Auto-Pilot sentinel ${autoPilotSentinelActive ? 'enabled' : 'disabled'}`);
 
       try {

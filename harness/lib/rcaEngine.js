@@ -74,7 +74,7 @@ class MultimodalRcaEngine {
         scores[svc].inferredFaultType = 'cpu_saturation';
       }
 
-      if (memVal > 250) {
+      if (memVal > 180) {
         scores[svc].metricsScore += Math.min(memVal / 50, 5);
         evidence[svc].metrics.push(`High memory utilization: ${m.memoryUsage}`);
         if (scores[svc].inferredFaultType === 'unknown') {

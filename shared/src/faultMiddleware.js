@@ -81,10 +81,10 @@ function faultMiddleware(req, res, next) {
     try {
       logger.warn({ fault: 'high_memory', mb: state.highMemoryMb }, 'Injected Fault: Allocating spike memory buffer');
       const tempBuf = Buffer.alloc(state.highMemoryMb * 1024 * 1024, 0xaa);
-      // Keep in memory for 2 seconds then discard
+      // Keep in memory for 3.5s so metrics scrapes observe the spike
       setTimeout(() => {
         if (tempBuf) tempBuf.fill(0);
-      }, 2000);
+      }, 3500);
     } catch (err) {
       logger.error({ err }, 'Failed to allocate high memory buffer');
     }

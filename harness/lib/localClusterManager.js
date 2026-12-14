@@ -284,7 +284,7 @@ class LocalClusterManager {
       'service-outage': { serviceDown: true },
       'network-partition': { serviceDown: true },
       'cpu-burn': { highCpu: true, highCpuDurationMs: params.durationMs || 600 },
-      'memory-spike': { highMemory: true, highMemoryMb: params.mb || 120 },
+      'memory-spike': { highMemory: true, highMemoryMb: params.mb || 180 },
       'memory-leak': { memoryLeak: true, memoryLeakChunkMb: 4 },
       'db-failure': { dbFailure: true },
       'inventory-timeout': { inventoryTimeout: true, inventoryTimeoutMs: params.timeoutMs || 4500 },
@@ -342,6 +342,11 @@ class LocalClusterManager {
             headers: { 'x-fault-token': ADMIN_TOKEN },
             timeout: 3000
           });
+          // Recycle worker process if transient/leaked buffers elevated OS RSS
+          const mRes = await http.get(`http://127.0.0.1:${svc.port}/metrics`, { timeout: 1000 });
+          if (parsePrometheusMetrics(mRes.data).memoryMb > 140) {
+            await this.restartService(svc.name);
+          }
         } catch (_) {
           await this.restartService(svc.name);
         }
@@ -362,16 +367,18 @@ class LocalClusterManager {
 
   async _snapshotBaselines() {
     for (const svc of SERVICES) {
+      const restarts = this.restarts.get(svc.name) || 0;
       try {
         const res = await http.get(`http://127.0.0.1:${svc.port}/metrics`, { timeout: 1000 });
         const parsed = parsePrometheusMetrics(res.data);
         this.metricBaselines.set(svc.name, {
           httpRequests: parsed.httpRequests,
           httpErrors: parsed.httpErrors,
-          dbErrors: parsed.dbErrors
+          dbErrors: parsed.dbErrors,
+          restarts
         });
       } catch (_) {
-        this.metricBaselines.set(svc.name, { httpRequests: 0, httpErrors: 0, dbErrors: 0 });
+        this.metricBaselines.set(svc.name, { httpRequests: 0, httpErrors: 0, dbErrors: 0, restarts });
       }
     }
   }
@@ -496,6 +503,7 @@ class LocalClusterManager {
       const deltaReqs = Math.max(0, parsed.httpRequests - base.httpRequests);
       const deltaErrs = Math.max(0, parsed.httpErrors - base.httpErrors);
       const deltaDbErrs = Math.max(0, parsed.dbErrors - base.dbErrors);
+      const deltaRestarts = Math.max(0, svcInfo.restarts - (base.restarts || 0));
       const errorRate = deltaReqs > 0 ? deltaErrs / deltaReqs : 0;
 
       // Compute real CPU millicores from Prometheus process_cpu_user_seconds_total delta
@@ -536,7 +544,7 @@ class LocalClusterManager {
         ready: svcInfo.ready,
         cpuUsage: `${realCpuMillicores}m`,
         memoryUsage: `${parsed.memoryMb}Mi`,
-        restarts: svcInfo.restarts,
+        restarts: deltaRestarts,
         httpRequests: deltaReqs,
         httpErrors: deltaErrs,
         dbErrors: deltaDbErrs,

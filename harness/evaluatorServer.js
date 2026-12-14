@@ -156,6 +156,7 @@ function createEvaluatorServer({
         ...summary,
         serviceHealth,
         activeChaos: localActiveChaos,
+        autoPilotActive,
         unmanaged
       }
     });
