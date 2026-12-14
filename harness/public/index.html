@@ -528,14 +528,6 @@
               </div>
             </div>
           </div>
-
-          <div style="margin-top: 14px;">
-            <div class="row" style="justify-content: space-between; margin-bottom: 6px;">
-              <span class="muted">Gateway Response JSON</span>
-              <span id="responseStatusBadge" class="mono muted">Status: ---</span>
-            </div>
-            <pre id="jsonOutput" class="code-box">// Submit an order to view the response payload</pre>
-          </div>
         </div>
       </div>
     </main>
@@ -1299,12 +1291,12 @@
       st.className = 'step-status text-err';
     }
 
-    function finishWorkflow(statusCode, jsonResponse) {
+    function finishWorkflow(statusCode) {
       document.getElementById('submitOrderBtn').disabled = false;
-      const badge = document.getElementById('responseStatusBadge');
-      badge.innerText = `HTTP ${statusCode}`;
-      badge.className = `mono ${statusCode >= 400 ? 'text-err' : 'text-ok'}`;
-      document.getElementById('jsonOutput').innerText = JSON.stringify(jsonResponse, null, 2);
+      const traceEl = document.getElementById('traceIdBadge');
+      if (traceEl && !traceEl.innerText.includes('HTTP ')) {
+        traceEl.innerText = `${traceEl.innerText} • HTTP ${statusCode}`;
+      }
     }
 
     const FAULT_NAME_MAP = {
