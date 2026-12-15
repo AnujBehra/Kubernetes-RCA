@@ -10,6 +10,8 @@ const UnmanagedConnector = require('./lib/unmanagedConnector');
 const MultimodalRcaEngine = require('./lib/rcaEngine');
 const SelfHealingEngine = require('./lib/selfHealing');
 const { LocalClusterManager } = require('./lib/localClusterManager');
+const { TelemetryCollector } = require('./lib/telemetryCollector');
+const { BaselineManager } = require('./lib/baselineManager');
 
 /**
  * Universal Real-Time RCA Evaluation & Benchmark Daemon.
@@ -36,6 +38,14 @@ function createEvaluatorServer({
   const rcaEngine = new MultimodalRcaEngine();
   const selfHealing = new SelfHealingEngine({ namespace, kubeconfig, context, chaos, connector });
   const localCluster = providedLocalCluster || new LocalClusterManager({ adminToken });
+  const telemetryCollector = new TelemetryCollector({
+    sampleIntervalMs: 1000,
+    prometheusUrl: process.env.PROMETHEUS_URL || null
+  });
+  const baselineManager = new BaselineManager();
+  try {
+    baselineManager.loadBaseline();
+  } catch (_) {}
 
   let autoPilotInterval = null;
   let autoPilotActive = false;
@@ -150,6 +160,7 @@ function createEvaluatorServer({
       } catch (_) {}
     }
 
+    const base = baselineManager.getBaseline();
     res.json({
       success: true,
       data: {
@@ -157,6 +168,12 @@ function createEvaluatorServer({
         serviceHealth,
         activeChaos: localActiveChaos,
         autoPilotActive,
+        baselineSummary: base ? {
+          hasBaseline: true,
+          createdAt: base.createdAt,
+          frameCount: base.frameCount,
+          environment: base.environment
+        } : { hasBaseline: false, frameCount: 0 },
         unmanaged
       }
     });
@@ -394,6 +411,45 @@ function createEvaluatorServer({
     return res.json({ success: true, count: events.length, data: events });
   });
 
+  // ── HEALTHY BASELINE COLLECTION & TELEMETRY HISTORY ─────────────────────────
+
+  app.get('/api/baseline/status', (req, res) => {
+    const base = baselineManager.getBaseline();
+    res.json({
+      success: true,
+      hasBaseline: baselineManager.hasValidBaseline(),
+      data: base,
+      historyFrames: telemetryCollector.getHistory(50).length
+    });
+  });
+
+  app.post('/api/baseline/collect', async (req, res) => {
+    try {
+      const { warmupMs = 0, durationMs = 15000, intervalMs = 1000, minSamples = 5 } = req.body || {};
+      const baseline = await baselineManager.collectBaseline({
+        collector: telemetryCollector,
+        collectArgs: { localCluster, k8sDiscovery: discovery, connector },
+        warmupMs: Math.min(15000, Math.max(0, Number(warmupMs) || 0)),
+        durationMs: Math.min(45000, Math.max(1500, Number(durationMs) || 15000)),
+        intervalMs: Math.max(250, Number(intervalMs) || 1000),
+        minSamples: Math.max(2, Number(minSamples) || 5)
+      });
+      baselineManager.saveBaseline();
+      broadcastSSE('baseline_updated', {
+        createdAt: baseline.createdAt,
+        frameCount: baseline.frameCount,
+        environment: baseline.environment
+      });
+      res.json({
+        success: true,
+        message: `Collected healthy baseline (${baseline.frameCount} samples over ${baseline.durationMs}ms in '${baseline.environment}')`,
+        data: baseline
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // ── AUTONOMOUS MULTIMODAL RCA ENGINE & SELF-HEALING ──────────────────────────
 
   // Perform live Multimodal Root Cause Analysis on current cluster state
@@ -409,7 +465,43 @@ function createEvaluatorServer({
       const snapshot = useLocal
         ? await localCluster.collectMultimodalSnapshot()
         : await connector.getMultimodalSnapshot();
-      const diagnosis = rcaEngine.analyze(snapshot);
+
+      const currentFrame = await telemetryCollector.collectFrame({
+        localCluster: useLocal ? localCluster : null,
+        k8sDiscovery: !useLocal ? discovery : null,
+        connector: !useLocal ? connector : null
+      });
+
+      const recentFrames = telemetryCollector.getHistory(12);
+      const rcaInput = (recentFrames.length > 0 && Object.keys(currentFrame.services || {}).length > 0)
+        ? {
+            frames: recentFrames,
+            currentFrame,
+            baseline: baselineManager.getBaseline(),
+            logs: snapshot.logs?.anomalies || [],
+            events: TelemetryCollector.sanitizeEvents([
+              ...(snapshot.events || []),
+              ...(currentFrame.events || [])
+            ]),
+            topology: snapshot.topology
+          }
+        : {
+            ...snapshot,
+            baseline: baselineManager.getBaseline()
+          };
+
+      const method = req.body?.method || 'evidence_topology_aware';
+      const diagnosis = method === 'topology_aware'
+        ? rcaEngine.analyze(rcaInput)
+        : rcaEngine.analyzeEvidenceAware(rcaInput, {
+            minConsecutiveFrames: recentFrames.length >= 2 ? 2 : 1
+          });
+      const baselines = {
+        random: rcaEngine.analyzeRandom(rcaInput),
+        anomaly_only: rcaEngine.analyzeAnomalyOnly(rcaInput),
+        topology_aware: rcaEngine.analyze(rcaInput),
+        evidence_topology_aware: diagnosis
+      };
 
       let latestEval = null;
       const activeChaos = useLocal ? localActiveChaos : chaos.getActiveChaos();
@@ -423,13 +515,16 @@ function createEvaluatorServer({
       res.json({
         success: true,
         mode: useLocal ? 'local-cluster' : (snapshot.mode || connector.connectionMode || 'kubernetes'),
+        environment: currentFrame.environment || (useLocal ? 'local-http-processes' : 'kubernetes'),
+        hasBaseline: baselineManager.hasValidBaseline(),
         data: {
           snapshotSummary: {
             serviceCount: snapshot.topology?.deployments?.length || 0,
             logAnomalyCount: snapshot.logs?.anomalies?.length || 0,
-            eventCount: snapshot.events?.length || 0
+            eventCount: rcaInput.events?.length || 0
           },
           diagnosis,
+          baselines,
           evaluation: latestEval
         }
       });

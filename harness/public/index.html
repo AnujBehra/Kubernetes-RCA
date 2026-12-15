@@ -1566,10 +1566,12 @@
             </div>
 
             <div class="action-bar">
+              <button onclick="collectHealthyBaseline()" id="btnCollectBaseline" class="btn">Collect Baseline</button>
               <button onclick="triggerUniversalChaos()" id="btnUniversalInject" class="btn btn-danger">Inject Fault</button>
               <button onclick="runMultimodalRca()" id="btnRunRca" class="btn btn-primary">Analyze Root Cause</button>
               <button onclick="simulateRcaPrediction()" class="btn">Record Trial</button>
               <button onclick="toggleAutoPilot()" id="btnAutoPilot" class="btn">Auto-Pilot: OFF</button>
+              <span id="baselineStatusBadge" class="tag">Baseline: none</span>
               <button onclick="restoreUniversalHealth()" class="btn" style="margin-left: auto;">Restore Health</button>
             </div>
           </div>
@@ -1600,7 +1602,7 @@
               </div>
             </div>
 
-            <div class="grid-3">
+            <div class="grid-3" style="margin-bottom: 14px;">
               <div class="service-card">
                 <div style="font-weight: 600; font-size: 12px; margin-bottom: 6px;">Metrics Anomaly Signal</div>
                 <p id="evidenceMetrics" class="muted mono" style="margin:0;">No live metrics scanned yet.</p>
@@ -1612,6 +1614,29 @@
               <div class="service-card">
                 <div style="font-weight: 600; font-size: 12px; margin-bottom: 6px;">Probe &amp; Event Signal</div>
                 <p id="evidenceTraces" class="muted mono" style="margin:0;">No warning events scanned yet.</p>
+              </div>
+            </div>
+
+            <div id="rcaCandidatesWrap" class="table-wrap hidden">
+              <div class="table-header">
+                <strong>Ranked Candidates <span class="muted mono">(R(s) = 0.5A + 0.3P + 0.2T)</span></strong>
+                <span id="diagLatencyBadge" class="tag">0ms</span>
+              </div>
+              <div style="overflow-x: auto;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Rank</th>
+                      <th>Service</th>
+                      <th>Rank R(s)</th>
+                      <th>Anomaly A(s)</th>
+                      <th>Propagation P(s)</th>
+                      <th>Temporal T(s)</th>
+                      <th>Affected Upstream</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rcaCandidatesBody" class="mono"></tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -1916,6 +1941,9 @@
       const svcMap = Object.fromEntries(services.map(s => [s.name, s]));
       const causalPath = diagnosis && diagnosis.hasAnomaly ? (diagnosis.causalPath || [diagnosis.rootCauseService]) : [];
       const rootCulprit = diagnosis && diagnosis.hasAnomaly ? diagnosis.rootCauseService : null;
+      const anomalousNodes = new Set(
+        (diagnosis?.candidates || []).filter(c => c.anomalyScore >= 0.35).map(c => c.service)
+      );
 
       let svgParts = [
         `<svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%; max-height:260px; display:block;" xmlns="http://www.w3.org/2000/svg">`,
@@ -1959,7 +1987,7 @@
         const svc = svcMap[name] || {};
         const { x, y } = pos[name];
         const isCulprit = rootCulprit === name;
-        const isOnCausal = causalPath.includes(name);
+        const isOnCausal = causalPath.includes(name) || anomalousNodes.has(name);
         const isDown = !svc.up;
         const isNotReady = svc.up && !svc.ready;
 
@@ -2192,6 +2220,14 @@
           if (apBtn) {
             apBtn.innerText = autoPilotSentinelActive ? 'Auto-Pilot: ON' : 'Auto-Pilot: OFF';
             apBtn.className = autoPilotSentinelActive ? 'btn btn-accent' : 'btn';
+          }
+        }
+        if (data.baselineSummary) {
+          const baseTag = document.getElementById('baselineStatusBadge');
+          if (baseTag) {
+            baseTag.innerText = data.baselineSummary.hasBaseline
+              ? `Baseline: ${data.baselineSummary.frameCount} samples`
+              : 'Baseline: none';
           }
         }
 
@@ -2944,7 +2980,7 @@
             if (json.data?.evaluation) {
               recordEvalScore(json.data.evaluation);
             }
-            appendLog('info', 'multimodal-rca', `Root cause identified: '${diagnosis.rootCauseService}' (${(diagnosis.confidence * 100).toFixed(1)}%)`);
+            appendLog('info', 'multimodal-rca', `Root cause identified: '${diagnosis.rootCauseService}' (R=${diagnosis.rankingScore ?? diagnosis.confidence})`);
           } else {
             updateHealthyRcaUi();
             appendLog('info', 'multimodal-rca', 'Cluster scan complete: No active anomaly detected.');
@@ -2961,14 +2997,44 @@
       }
     }
 
+    async function collectHealthyBaseline() {
+      const btn = document.getElementById('btnCollectBaseline');
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = 'Sampling...';
+      }
+      try {
+        const res = await fetch(`${HARNESS_API}/api/baseline/collect`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ durationMs: 4000, intervalMs: 700, minSamples: 5 })
+        });
+        const body = await res.json();
+        if (res.ok && body.success) {
+          appendLog('info', 'baseline', body.message);
+          await refreshDemoStatus();
+        } else {
+          appendLog('warn', 'baseline', `Baseline collection warning: ${body.error || res.status}`);
+        }
+      } catch (err) {
+        appendLog('error', 'baseline', `Baseline failed: ${err.message}`);
+      }
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = 'Collect Baseline';
+      }
+    }
+
     function updateHealthyRcaUi() {
       document.getElementById('rcaDiagnosisTitle').innerHTML = `Status: <span id="rcaCulpritName" class="mono text-ok">No Anomaly (Cluster Healthy)</span>`;
-      document.getElementById('rcaConfidenceBadge').innerText = 'Healthy';
+      document.getElementById('rcaConfidenceBadge').innerText = 'Healthy / Insufficient Evidence';
       const count = document.getElementById('k8sTargetDeploy')?.options?.length || 5;
-      document.getElementById('causalChainDisplay').innerHTML = `<span class="chain-node">All ${count} services healthy (/health &amp; /ready)</span>`;
-      document.getElementById('evidenceMetrics').innerText = 'No error-rate, latency, or readiness anomalies detected.';
+      document.getElementById('causalChainDisplay').innerHTML = `<span class="chain-node">All ${count} services within baseline thresholds</span>`;
+      document.getElementById('evidenceMetrics').innerText = 'No statistical Z-score or readiness anomalies detected.';
       document.getElementById('evidenceLogs').innerText = 'No anomalous error patterns in recent logs.';
       document.getElementById('evidenceTraces').innerText = 'Zero failing dependency edges.';
+      const wrap = document.getElementById('rcaCandidatesWrap');
+      if (wrap) wrap.classList.add('hidden');
       const navRca = document.getElementById('navRcaState');
       if (navRca) { navRca.innerText = 'OK'; navRca.className = 'nav-badge ok'; }
       renderTopologySvg('topologyGraphCanvas', liveServiceHealth, liveTopologyEdges, latestDiagnosis);
@@ -2976,28 +3042,49 @@
     }
 
     function updateRcaUi(diag) {
+      const rankVal = diag.rankingScore !== undefined ? diag.rankingScore : diag.confidence;
+      const latMs = diag.diagnosisLatencyMs !== undefined ? `${diag.diagnosisLatencyMs}ms` : `${diag.inferenceDurationMs || 0}ms`;
       document.getElementById('rcaDiagnosisTitle').innerHTML = `Root Cause: <span id="rcaCulpritName" class="mono text-err">${diag.rootCauseService}</span> (${diag.faultType || 'ANOMALY'})`;
-      document.getElementById('rcaConfidenceBadge').innerText = `Confidence: ${(diag.confidence * 100).toFixed(1)}%`;
+      document.getElementById('rcaConfidenceBadge').innerText = `Rank Score: ${Number(rankVal).toFixed(3)} • ${latMs}`;
 
       const navRca = document.getElementById('navRcaState');
       if (navRca) { navRca.innerText = 'ALERT'; navRca.className = 'nav-badge alert'; }
 
       const pathNodes = (diag.causalPath || [diag.rootCauseService]).map((node, i, arr) => {
         const isRoot = i === arr.length - 1;
-        const label = isRoot ? `${node} [CULPRIT]` : (i === 0 ? `${node} (Ingress)` : `${node} (Degraded)`);
+        const label = isRoot ? `${node} [CULPRIT]` : (i === 0 ? `${node} (Ingress)` : `${node} (Affected)`);
         return `<span class="chain-node ${isRoot ? 'culprit' : ''}">${label}</span>`;
       }).join(' <span>-&gt;</span> ');
 
       document.getElementById('causalChainDisplay').innerHTML = pathNodes;
       document.getElementById('evidenceMetrics').innerText = (diag.evidence?.metrics && diag.evidence.metrics.length > 0)
         ? diag.evidence.metrics.join(' | ')
-        : `Latency and error rate anomaly on ${diag.rootCauseService}`;
+        : `Latency/resource Z-score anomaly on ${diag.rootCauseService}`;
       document.getElementById('evidenceLogs').innerText = (diag.evidence?.logs && diag.evidence.logs.length > 0)
         ? diag.evidence.logs.slice(0, 2).join(' | ')
         : `Error logs recorded in ${diag.rootCauseService}`;
       document.getElementById('evidenceTraces').innerText = (diag.evidence?.events && diag.evidence.events.length > 0)
         ? diag.evidence.events.join(' | ')
-        : `Unfinished leaf span in ${diag.rootCauseService}`;
+        : `Active propagation toward ${diag.rootCauseService}`;
+
+      const wrap = document.getElementById('rcaCandidatesWrap');
+      const tbody = document.getElementById('rcaCandidatesBody');
+      const latBadge = document.getElementById('diagLatencyBadge');
+      if (wrap && tbody && Array.isArray(diag.candidates) && diag.candidates.length > 0) {
+        wrap.classList.remove('hidden');
+        if (latBadge) latBadge.innerText = `Diag: ${latMs}`;
+        tbody.innerHTML = diag.candidates.map(c => `
+          <tr>
+            <td>#${c.rank}</td>
+            <td class="${c.rank === 1 ? 'text-err' : ''}">${escapeHtml(c.service)}</td>
+            <td><strong>${Number(c.rankingScore).toFixed(3)}</strong></td>
+            <td>${Number(c.anomalyScore).toFixed(3)}</td>
+            <td>${Number(c.propagationScore).toFixed(3)}</td>
+            <td>${Number(c.temporalScore).toFixed(3)}</td>
+            <td>${c.affectedServices?.length ? escapeHtml(c.affectedServices.join(', ')) : 'none'}</td>
+          </tr>
+        `).join('');
+      }
 
       renderTopologySvg('topologyGraphCanvas', liveServiceHealth, liveTopologyEdges, diag);
       renderTopologySvg('universalGraphCanvas', liveServiceHealth, liveTopologyEdges, diag);
@@ -3041,6 +3128,8 @@
         document.getElementById('evidenceTraces').innerText = 'Zero failing dependency edges.';
         const navRca = document.getElementById('navRcaState');
         if (navRca) { navRca.innerText = 'OK'; navRca.className = 'nav-badge ok'; }
+        const wrap = document.getElementById('rcaCandidatesWrap');
+        if (wrap) wrap.classList.add('hidden');
         renderTopologySvg('topologyGraphCanvas', liveServiceHealth, liveTopologyEdges, null);
         renderTopologySvg('universalGraphCanvas', liveServiceHealth, liveTopologyEdges, null);
         btn.disabled = false;

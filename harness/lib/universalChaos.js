@@ -51,7 +51,7 @@ class UniversalChaos {
     this.context = context;
   }
 
-  _exec(cmd) {
+  _exec(cmd, { throwOnError = false } = {}) {
     try {
       let finalCmd = cmd;
       const extraFlags = [];
@@ -64,17 +64,44 @@ class UniversalChaos {
 
       return execSync(finalCmd, { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 15000 });
     } catch (err) {
-      return err.stderr || err.message;
+      const msg = (err.stderr || err.message || '').trim();
+      if (throwOnError) {
+        throw new Error(`Command failed: ${cmd} -> ${msg}`);
+      }
+      return msg;
     }
   }
 
-  _getPodForDeployment(deploymentName) {
-    const output = this._exec(`kubectl get pods -n ${this.namespace} -l app=${deploymentName} -o jsonpath='{.items[0].metadata.name}'`);
-    const podName = output.replace(/'/g, '').trim();
-    if (!podName) {
-      throw new Error(`No active pod found for deployment '${deploymentName}' in namespace '${this.namespace}'`);
+  _getPodsForDeployment(deploymentName) {
+    const output = this._exec(
+      `kubectl get pods -n ${this.namespace} -l app=${deploymentName} -o json`,
+      { throwOnError: true }
+    );
+    const data = JSON.parse(output || '{"items":[]}');
+    const pods = (data.items || [])
+      .filter(p => !p.metadata?.deletionTimestamp && p.status?.phase === 'Running')
+      .map(p => p.metadata?.name)
+      .filter(Boolean);
+    if (pods.length === 0) {
+      throw new Error(`No active Running pods found for deployment '${deploymentName}' in namespace '${this.namespace}'`);
     }
-    return podName;
+    return pods;
+  }
+
+  _getPodForDeployment(deploymentName) {
+    return this._getPodsForDeployment(deploymentName)[0];
+  }
+
+  _execHttpFaultInK8sPods(deploymentName, flagPayload) {
+    const pods = this._getPodsForDeployment(deploymentName);
+    const payloadStr = JSON.stringify(flagPayload).replace(/'/g, "'\\''");
+    const results = [];
+    for (const podName of pods) {
+      const js = `fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/faults',{method:'POST',headers:{'Content-Type':'application/json','x-fault-token':'${this.adminToken}'},body:'${payloadStr}'}).then(r=>r.text()).then(t=>console.log(t))`;
+      const cmd = `kubectl exec ${podName} -n ${this.namespace} -- node -e "${js.replace(/"/g, '\\"')}"`;
+      results.push({ pod: podName, output: this._exec(cmd, { throwOnError: true }).trim() });
+    }
+    return { pods, results };
   }
 
   /**
@@ -178,31 +205,69 @@ class UniversalChaos {
     switch (faultType) {
       case 'pod-kill':
       case 'pod-crash': {
-        const podName = this._getPodForDeployment(targetService);
-        this._exec(`kubectl delete pod ${podName} -n ${this.namespace} --grace-period=0 --force`);
-        injectionDetails = { pod: podName, action: 'force_deleted_pod' };
+        const pods = this._getPodsForDeployment(targetService);
+        this._exec(`kubectl delete pod ${pods.join(' ')} -n ${this.namespace} --grace-period=0 --force`, { throwOnError: true });
+        injectionDetails = { pods, pod: pods[0], action: 'force_deleted_pods' };
         break;
       }
 
-      case 'service-outage': {
-        this._exec(`kubectl scale deployment ${targetService} -n ${this.namespace} --replicas=0`);
+      case 'service-outage':
+      case 'service-down': {
+        this._exec(`kubectl scale deployment ${targetService} -n ${this.namespace} --replicas=0`, { throwOnError: true });
         injectionDetails = { deployment: targetService, action: 'scaled_to_zero_replicas' };
         break;
       }
 
       case 'cpu-burn': {
-        const podName = this._getPodForDeployment(targetService);
-        const durationSec = Math.round((params.durationMs || 5000) / 1000);
-        this._exec(`kubectl exec ${podName} -n ${this.namespace} -- timeout ${durationSec}s sh -c "cat /dev/urandom | gzip -9 > /dev/null" || true`);
-        injectionDetails = { pod: podName, durationSec, action: 'cpu_burn_loop' };
+        const durationMs = params.durationMs || 450;
+        const k8sRes = this._execHttpFaultInK8sPods(targetService, { highCpu: true, highCpuDurationMs: durationMs });
+        injectionDetails = { ...k8sRes, durationMs, action: 'k8s_http_cpu_burn' };
         break;
       }
 
       case 'memory-spike': {
-        const podName = this._getPodForDeployment(targetService);
-        const mb = params.mb || 128;
-        this._exec(`kubectl exec ${podName} -n ${this.namespace} -- sh -c "head -c ${mb}M /dev/urandom > /dev/shm/rca_mem_spike" || true`);
-        injectionDetails = { pod: podName, mb, action: 'memory_buffer_allocated' };
+        const mb = params.mb || 140;
+        const k8sRes = this._execHttpFaultInK8sPods(targetService, { highMemory: true, highMemoryMb: mb });
+        injectionDetails = { ...k8sRes, mb, action: 'k8s_http_memory_spike' };
+        break;
+      }
+
+      case 'memory-leak': {
+        const k8sRes = this._execHttpFaultInK8sPods(targetService, { memoryLeak: true });
+        injectionDetails = { ...k8sRes, action: 'k8s_http_memory_leak' };
+        break;
+      }
+
+      case 'latency': {
+        const latencyMs = params.latencyMs || 1500;
+        const k8sRes = this._execHttpFaultInK8sPods(targetService, { latency: true, latencyMs, latencyJitterMs: 150 });
+        injectionDetails = { ...k8sRes, latencyMs, action: 'k8s_http_latency' };
+        break;
+      }
+
+      case 'error-rate': {
+        const errorRate = params.errorRate || 0.75;
+        const k8sRes = this._execHttpFaultInK8sPods(targetService, { errorRate });
+        injectionDetails = { ...k8sRes, errorRate, action: 'k8s_http_error_rate' };
+        break;
+      }
+
+      case 'db-failure': {
+        const k8sRes = this._execHttpFaultInK8sPods(targetService, { dbFailure: true });
+        injectionDetails = { ...k8sRes, action: 'k8s_http_db_failure' };
+        break;
+      }
+
+      case 'payment-fail': {
+        const k8sRes = this._execHttpFaultInK8sPods(targetService, { paymentFail: true });
+        injectionDetails = { ...k8sRes, action: 'k8s_http_payment_fail' };
+        break;
+      }
+
+      case 'inventory-timeout': {
+        const timeoutMs = params.timeoutMs || 4500;
+        const k8sRes = this._execHttpFaultInK8sPods(targetService, { inventoryTimeout: true, inventoryTimeoutMs: timeoutMs });
+        injectionDetails = { ...k8sRes, timeoutMs, action: 'k8s_http_inventory_timeout' };
         break;
       }
 
@@ -228,7 +293,7 @@ class UniversalChaos {
       }
 
       default:
-        throw new Error(`Unsupported fault type '${faultType}' for '${targetService}' (no HTTP chaos endpoint or K8s deployment found)`);
+        throw new Error(`Unsupported fault type '${faultType}' for '${targetService}'`);
     }
 
     this.activeChaos = {
@@ -287,10 +352,14 @@ class UniversalChaos {
       }
     }
 
-    if (faultType === 'service-outage' && groundTruthService) {
-      this._exec(`kubectl scale deployment ${groundTruthService} -n ${this.namespace} --replicas=2`);
+    if ((faultType === 'service-outage' || faultType === 'service-down') && groundTruthService) {
+      this._exec(`kubectl scale deployment ${groundTruthService} -n ${this.namespace} --replicas=2`, { throwOnError: true });
     } else if (faultType === 'network-partition' && groundTruthService) {
       this._exec(`kubectl patch svc ${groundTruthService} -n ${this.namespace} -p '{"spec":{"selector":{"app":"${groundTruthService}"}}}'`);
+    } else if (details?.action && details.action.startsWith('k8s_http_') && groundTruthService) {
+      try {
+        this._execHttpFaultInK8sPods(groundTruthService, FAULT_CLEAR_PAYLOAD);
+      } catch (_) {}
     } else if (faultType === 'memory-spike' && details?.pod) {
       this._exec(`kubectl exec ${details.pod} -n ${this.namespace} -- rm -f /dev/shm/rca_mem_spike || true`);
     } else if (faultType === 'app-http-fault' && details?.targetUrl) {

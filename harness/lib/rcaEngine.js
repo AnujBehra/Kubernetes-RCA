@@ -1,257 +1,743 @@
 'use strict';
 
+const { AnomalyDetector } = require('./anomalyDetector');
+const { ServiceDependencyGraph } = require('./dependencyGraph');
+const { TelemetryCollector } = require('./telemetryCollector');
+
 /**
- * Multimodal Root Cause Analysis (RCA) Engine.
+ * Deterministic 32-bit seeded PRNG (Mulberry32) for reproducible Random baseline evaluation.
+ */
+function mulberry32(seed) {
+  let a = (Number(seed) || 42) >>> 0;
+  return function next() {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Topology-Aware Root Cause Analysis Engine (Phases 6 & 9).
  *
- * Analyzes multimodal telemetry (Metrics, Structured Logs, Warning Events, Inferred Dependency Graph)
- * to automatically localize the culprit microservice and determine root fault cause across any
- * managed or unmanaged application topology.
+ * Implements:
+ *   R(s) = alpha * A(s) + beta * P(s) + gamma * T(s)
+ *   Default heuristic weights: alpha = 0.5, beta = 0.3, gamma = 0.2
+ *
+ * Also implements comparable baselines on identical inputs:
+ *   - Baseline 1: Seeded Random Ranking
+ *   - Baseline 2: Anomaly-Only Ranking (R(s) = A(s))
+ *   - Ablation variants: (A only), (A + P), (A + T), (A + P + T)
+ *
+ * Strictly isolated from ground-truth fault labels and target service identifiers.
+ * Note: R(s) is an uncalibrated heuristic ranking score in [0, 1], not a probability.
  */
 class MultimodalRcaEngine {
-  constructor({ confidenceThreshold = 0.6 } = {}) {
+  constructor({
+    alpha = 0.5,
+    beta = 0.3,
+    gamma = 0.2,
+    zThreshold = 3.0,
+    minEvidenceThreshold = 0.35,
+    confidenceThreshold = 0.6
+  } = {}) {
+    this.alpha = alpha;
+    this.beta = beta;
+    this.gamma = gamma;
+    this.minEvidenceThreshold = minEvidenceThreshold;
     this.confidenceThreshold = confidenceThreshold;
+    this.detector = new AnomalyDetector({ zThreshold });
   }
 
   /**
-   * Perform real-time Root Cause Analysis on a multimodal snapshot.
-   * @param {Object} snapshot - Multimodal snapshot from UnmanagedConnector or LocalClusterManager
-   * @returns {Object} Full RCA diagnosis and recommended remediation
+   * Convert legacy/HTTP snapshot objects into normalized timestamped telemetry frames
+   * cleanly separated from ground truth metadata.
    */
-  analyze(snapshot) {
-    const startTime = Date.now();
-    const services = (snapshot.topology?.deployments || []).map(d => d.name);
-    const dependencies = snapshot.topology?.inferredDependencies || snapshot.topology?.inferredGraph?.edges || [];
-    const metrics = Array.isArray(snapshot.metrics)
-      ? snapshot.metrics
-      : (Array.isArray(snapshot.metrics?.podResourceUsage) ? snapshot.metrics.podResourceUsage : []);
-    const logs = snapshot.logs?.anomalies || [];
-    const events = snapshot.events || [];
-
-    if (services.length === 0) {
+  _normalizeInputToDetectionArgs(input = {}) {
+    if (Array.isArray(input.frames) && input.frames.length > 0) {
+      const services = input.services || Object.keys(input.frames[input.frames.length - 1]?.services || {});
       return {
-        hasAnomaly: false,
-        rootCauseService: null,
-        confidence: 0,
-        message: 'No microservices discovered in target application'
+        frames: input.frames,
+        currentFrame: input.currentFrame || input.frames[input.frames.length - 1],
+        baseline: input.baseline || null,
+        logs: input.logs || [],
+        events: TelemetryCollector.sanitizeEvents(input.events || input.frames[input.frames.length - 1]?.events || []),
+        services,
+        topology: input.topology || { deployments: services.map(name => ({ name })) }
       };
     }
 
-    const scores = {};
-    const evidence = {};
+    // Legacy snapshot shape ({ topology, metrics, logs, events, baseline })
+    const services = (input.topology?.deployments || []).map(d => d.name);
+    const metricsArr = Array.isArray(input.metrics)
+      ? input.metrics
+      : (Array.isArray(input.metrics?.podResourceUsage) ? input.metrics.podResourceUsage : []);
 
-    services.forEach(svc => {
-      scores[svc] = {
-        total: 0,
-        metricsScore: 0,
-        logsScore: 0,
-        eventsScore: 0,
-        inferredFaultType: 'unknown'
-      };
-      evidence[svc] = {
-        metrics: [],
-        logs: [],
-        events: []
+    const obsMap = {};
+    services.forEach(s => {
+      obsMap[s] = {
+        cpuMillicores: null,
+        cpuThrottledRatio: null,
+        memoryMb: null,
+        restarts: null,
+        latencyMs: null,
+        errorRate: null,
+        throughputRps: null,
+        availability: null,
+        terminationReasons: []
       };
     });
 
-    // 1. Evaluate Metrics Signals (CPU, Memory, Restarts, Readiness, DB & HTTP errors, Latency)
-    metrics.forEach(m => {
+    const syntheticDbEvents = [];
+    for (const m of metricsArr) {
       const svc = this._matchService(m.serviceName || m.podName, services);
-      if (!svc || !scores[svc]) return;
+      if (!svc || !obsMap[svc]) continue;
 
-      let cpuVal = 0;
-      if (m.cpuUsage) {
-        cpuVal = parseInt(String(m.cpuUsage).replace(/m$/, ''), 10) || 0;
-      }
-      let memVal = 0;
-      if (m.memoryUsage) {
-        memVal = parseInt(String(m.memoryUsage).replace(/Mi$/, ''), 10) || 0;
+      if (m.cpuUsage !== undefined) {
+        const cpu = parseInt(String(m.cpuUsage).replace(/m$/, ''), 10);
+        if (Number.isFinite(cpu)) obsMap[svc].cpuMillicores = cpu;
+      } else if (m.cpuMillicores !== undefined) {
+        obsMap[svc].cpuMillicores = m.cpuMillicores;
       }
 
-      if (cpuVal > 300) {
-        scores[svc].metricsScore += Math.min(cpuVal / 100, 5);
-        evidence[svc].metrics.push(`High CPU utilization: ${m.cpuUsage}`);
-        scores[svc].inferredFaultType = 'cpu_saturation';
+      if (m.memoryUsage !== undefined) {
+        const mem = parseInt(String(m.memoryUsage).replace(/Mi$/, ''), 10);
+        if (Number.isFinite(mem)) obsMap[svc].memoryMb = mem;
+      } else if (m.memoryMb !== undefined) {
+        obsMap[svc].memoryMb = m.memoryMb;
       }
 
-      if (memVal > 180) {
-        scores[svc].metricsScore += Math.min(memVal / 50, 5);
-        evidence[svc].metrics.push(`High memory utilization: ${m.memoryUsage}`);
-        if (scores[svc].inferredFaultType === 'unknown') {
-          scores[svc].inferredFaultType = 'memory_leak';
-        }
+      if (m.restarts !== undefined) obsMap[svc].restarts = m.restarts;
+
+      if (m.avgLatencyMs !== undefined) obsMap[svc].latencyMs = m.avgLatencyMs;
+      else if (m.latencyMs !== undefined) obsMap[svc].latencyMs = m.latencyMs;
+
+      if (m.errorRate !== undefined) {
+        obsMap[svc].errorRate = m.errorRate;
+      } else if (m.httpErrors !== undefined) {
+        obsMap[svc].errorRate = m.httpErrors > 0 ? Math.min(1.0, m.httpErrors / 10) : 0;
       }
 
-      if (m.restarts && m.restarts > 0) {
-        scores[svc].metricsScore += m.restarts * 3;
-        evidence[svc].metrics.push(`Container restart count: ${m.restarts}`);
-        scores[svc].inferredFaultType = 'pod_crash';
-      }
-
-      if (m.ready === false || m.status === 'DOWN') {
-        scores[svc].metricsScore += 6.0;
-        evidence[svc].metrics.push(`Service status: ${m.status || 'NOT_READY'} (/ready check failed)`);
-        if (scores[svc].inferredFaultType === 'unknown') {
-          scores[svc].inferredFaultType = m.status === 'DOWN' ? 'pod_crash' : 'service_outage';
-        }
+      if (m.status !== undefined || m.ready !== undefined) {
+        obsMap[svc].availability = m.status === 'DOWN' ? 0.0 : (m.ready === false ? 0.5 : 1.0);
+        if (m.status === 'DOWN') obsMap[svc].terminationReasons.push('ServiceDown');
+        else if (m.ready === false) obsMap[svc].terminationReasons.push('ReadinessFailed');
       }
 
       if (m.dbErrors && m.dbErrors > 0) {
-        scores[svc].metricsScore += Math.min(m.dbErrors * 2.5, 8);
-        evidence[svc].metrics.push(`Database query errors: ${m.dbErrors}`);
-        scores[svc].inferredFaultType = 'database_error';
+        syntheticDbEvents.push({
+          reason: 'DatabaseError',
+          message: `Database query error counter=${m.dbErrors}`,
+          logicalService: svc,
+          involvedObject: { kind: 'Pod', name: svc }
+        });
       }
-
-      if (m.httpErrors && m.httpErrors > 0) {
-        const errBoost = Math.min(m.httpErrors * 0.8, 6);
-        scores[svc].metricsScore += errBoost;
-        evidence[svc].metrics.push(`HTTP 4xx/5xx error count: ${m.httpErrors}${m.errorRate ? ` (${Math.round(m.errorRate * 100)}%)` : ''}`);
-        if (scores[svc].inferredFaultType === 'unknown') {
-          scores[svc].inferredFaultType = 'http_error_spike';
-        }
-      }
-
-      if (m.avgLatencyMs && m.avgLatencyMs > 800) {
-        scores[svc].metricsScore += Math.min(m.avgLatencyMs / 500, 6);
-        evidence[svc].metrics.push(`Elevated avg latency: ${Math.round(m.avgLatencyMs)}ms`);
-        if (scores[svc].inferredFaultType === 'unknown') {
-          scores[svc].inferredFaultType = 'latency_degradation';
-        }
-      }
-    });
-
-    // 2. Evaluate Log Signals (Errors, Exceptions, Panics, 5xx)
-    logs.forEach(log => {
-      const svc = this._matchService(log.service || log.serviceName || log.podName, services);
-      if (!svc || !scores[svc]) return;
-
-      const line = log.line || log.message || log.raw || '';
-      let weight = 1.0;
-
-      if (/database|postgres|relation.*does not exist|pool.*timeout|db_failure|DB_CONNECTION_ERROR|SQLException/i.test(line)) {
-        weight = 4.5;
-        scores[svc].inferredFaultType = 'database_error';
-      } else if (/payment.*declined|payment_fail|PAYMENT_FAILED/i.test(line)) {
-        weight = 4.5;
-        scores[svc].inferredFaultType = 'payment_failure';
-      } else if (/downstream.*timeout|service.*timeout|inventory.*timeout|request.*hang|timeout_fault/i.test(line)) {
-        weight = 4.5;
-        scores[svc].inferredFaultType = 'service_timeout';
-      } else if (/FATAL|PANIC|SIGKILL|SIGSEGV|OOM|OutOfMemoryError/i.test(line)) {
-        weight = 4.0;
-        scores[svc].inferredFaultType = 'pod_crash';
-      } else if (/Injected Fault/i.test(line)) {
-        weight = 4.0;
-        if (scores[svc].inferredFaultType === 'unknown') {
-          scores[svc].inferredFaultType = 'injected_fault';
-        }
-      } else if (/ECONNREFUSED|connection refused|timeout|ETIMEDOUT|EHOSTUNREACH/i.test(line)) {
-        weight = 2.0;
-        if (scores[svc].inferredFaultType === 'unknown') {
-          scores[svc].inferredFaultType = 'network_partition';
-        }
-      } else if (/HTTP\s*(500|502|503|504)/i.test(line)) {
-        weight = 1.5;
-        if (scores[svc].inferredFaultType === 'unknown') {
-          scores[svc].inferredFaultType = 'service_outage';
-        }
-      } else {
-        weight = 1.2;
-      }
-
-      scores[svc].logsScore += weight;
-      if (evidence[svc].logs.length < 5) {
-        evidence[svc].logs.push(line.trim());
-      }
-    });
-
-    // 3. Evaluate Warning Events (OOMKilled, BackOff, Unhealthy)
-    events.forEach(ev => {
-      const objName = ev.involvedObject?.name || '';
-      const svc = this._matchService(objName, services);
-      if (!svc || !scores[svc]) return;
-
-      const reason = ev.reason || '';
-      const msg = ev.message || '';
-      let weight = 2.0;
-
-      if (/OOMKilled/i.test(reason) || /OOM/i.test(msg)) {
-        weight = 5.0;
-        scores[svc].inferredFaultType = 'memory_leak';
-      } else if (/CrashLoopBackOff|BackOff/i.test(reason)) {
-        weight = 4.5;
-        scores[svc].inferredFaultType = 'pod_crash';
-      } else if (/Unhealthy/i.test(reason)) {
-        weight = 3.0;
-        if (scores[svc].inferredFaultType === 'unknown') {
-          scores[svc].inferredFaultType = 'service_outage';
-        }
-      } else if (/Failed/i.test(reason)) {
-        weight = 2.5;
-      }
-
-      scores[svc].eventsScore += weight * (ev.count || 1);
-      evidence[svc].events.push(`[${reason}] ${msg}`);
-    });
-
-    // 4. Calculate Aggregate Raw Scores
-    services.forEach(svc => {
-      scores[svc].total =
-        scores[svc].metricsScore * 1.5 +
-        scores[svc].logsScore * 2.0 +
-        scores[svc].eventsScore * 2.5;
-    });
-
-    // 5. Two-Pass Topological Blame Propagation
-    for (let pass = 0; pass < 2; pass++) {
-      dependencies.forEach(dep => {
-        const src = dep.source;
-        const target = dep.target;
-        if (scores[src] && scores[target]) {
-          if (scores[target].total > 0 && scores[src].total > 0) {
-            const transfer = scores[src].total * 0.4;
-            scores[target].total += transfer;
-            scores[src].total = Math.max(0.5, scores[src].total - transfer * 0.5);
-          }
-        }
-      });
     }
 
-    const rankedCandidates = [...services].sort((a, b) => scores[b].total - scores[a].total);
-    const topCandidate = rankedCandidates[0];
-    const topScore = scores[topCandidate].total;
+    const rawLogs = Array.isArray(input.logs)
+      ? input.logs
+      : (Array.isArray(input.logs?.anomalies) ? input.logs.anomalies : []);
 
-    const hasAnomaly = topScore >= 2.0;
-    const confidence = hasAnomaly
-      ? Math.min(0.99, Math.max(0.65, topScore / (topScore + 10)))
-      : 0;
+    const sanitizedEvents = [
+      ...TelemetryCollector.sanitizeEvents(input.events || []),
+      ...syntheticDbEvents
+    ];
 
-    const causalPath = this._buildCausalPath(topCandidate, dependencies, services);
-    const recommendedAction = this._recommendRemediation(
-      topCandidate,
-      scores[topCandidate].inferredFaultType
-    );
-
-    const inferenceDurationMs = Date.now() - startTime;
+    const frame = {
+      timestamp: input.timestamp || new Date().toISOString(),
+      services: obsMap,
+      events: sanitizedEvents
+    };
 
     return {
-      hasAnomaly,
-      rootCauseService: hasAnomaly ? topCandidate : null,
-      confidence: parseFloat(confidence.toFixed(3)),
-      faultType: hasAnomaly ? scores[topCandidate].inferredFaultType : null,
-      rankedCandidates: hasAnomaly ? rankedCandidates.slice(0, 5) : [],
-      causalPath: hasAnomaly ? causalPath : [],
-      evidence: hasAnomaly ? evidence[topCandidate] : { metrics: [], logs: [], events: [] },
-      recommendedAction: hasAnomaly ? recommendedAction : null,
-      scores: hasAnomaly ? scores : {},
-      inferenceDurationMs,
+      frames: [frame],
+      currentFrame: frame,
+      baseline: input.baseline || null,
+      logs: rawLogs,
+      events: sanitizedEvents,
+      services,
+      topology: input.topology || { deployments: services.map(name => ({ name })) }
+    };
+  }
+
+  /**
+   * Perform Topology-Aware Root Cause Ranking (default: R(s) = 0.5A + 0.3P + 0.2T).
+   */
+  analyze(input = {}, options = {}) {
+    if (options.evidenceAware || options.method === 'evidence_topology_aware') {
+      return this.analyzeEvidenceAware(input, options);
+    }
+
+    const startNs = process.hrtime.bigint();
+    const alpha = options.alpha !== undefined ? options.alpha : this.alpha;
+    const beta = options.beta !== undefined ? options.beta : this.beta;
+    const gamma = options.gamma !== undefined ? options.gamma : this.gamma;
+    const method = options.method || 'topology_aware';
+
+    const args = this._normalizeInputToDetectionArgs(input);
+    const graph = ServiceDependencyGraph.fromTopologySnapshot(args.topology);
+    const candidateServices = Array.from(new Set([...args.services, ...graph.getNodes()]));
+
+    if (candidateServices.length === 0) {
+      return {
+        hasAnomaly: false,
+        status: 'insufficient_evidence',
+        method,
+        weights: { alpha, beta, gamma },
+        scoreIsProbability: false,
+        rootCauseService: null,
+        rankingScore: 0,
+        confidence: 0,
+        rankedCandidates: [],
+        candidates: [],
+        message: 'No microservices discovered in target topology'
+      };
+    }
+
+    // 1. Statistical Z-score + categorical event detection (strictly blind to ground truth)
+    const detection = this.detector.detect({
+      frames: args.frames,
+      currentFrame: args.currentFrame,
+      baseline: args.baseline,
+      logs: args.logs,
+      events: args.events,
+      services: candidateServices,
+      minConsecutiveFrames: options.minConsecutiveFrames || 1
+    });
+
+    const anomalousServices = candidateServices.filter(
+      s => detection.services[s]?.isAnomalous && detection.services[s].anomalySeverity >= this.minEvidenceThreshold
+    );
+
+    if (anomalousServices.length === 0) {
+      const durationMs = parseFloat((Number(process.hrtime.bigint() - startNs) / 1e6).toFixed(3));
+      return {
+        hasAnomaly: false,
+        status: 'healthy',
+        method,
+        weights: { alpha, beta, gamma },
+        scoreIsProbability: false,
+        rootCauseService: null,
+        rankingScore: 0,
+        confidence: 0,
+        faultType: null,
+        rankedCandidates: [],
+        candidates: [],
+        causalPath: [],
+        evidence: { metrics: [], logs: [], events: [] },
+        recommendedAction: null,
+        scores: {},
+        topologySource: graph.topologySource,
+        diagnosisLatencyMs: durationMs,
+        inferenceDurationMs: Math.round(durationMs),
+        analyzedAt: new Date().toISOString()
+      };
+    }
+
+    // 2. Temporal bounds across anomalous services
+    const onsets = anomalousServices
+      .map(s => detection.services[s].onsetMs)
+      .filter(t => typeof t === 'number' && Number.isFinite(t));
+    const tMin = onsets.length > 0 ? Math.min(...onsets) : null;
+    const tMax = onsets.length > 0 ? Math.max(...onsets) : null;
+
+    // 3. Score every candidate service using R(s) = alpha*A(s) + beta*P(s) + gamma*T(s)
+    const anomalousSet = new Set(anomalousServices);
+    const candidateObjects = [];
+    const legacyScores = {};
+
+    for (const s of candidateServices) {
+      const det = detection.services[s] || {
+        anomalySeverity: 0,
+        isAnomalous: false,
+        onsetMs: null,
+        anomalousMetrics: [],
+        missingMetrics: [],
+        relevantEvents: [],
+        logSignals: [],
+        evidence: []
+      };
+
+      const A = Math.max(0, Math.min(1, det.anomalySeverity || 0));
+
+      // Propagation score P(s): ratio of transitive upstream callers of s that are anomalous.
+      // Equal to 0 if s has no upstream callers (e.g. ingress gateway) or if s is not anomalous.
+      const transitiveUpstream = graph.getTransitiveUpstream(s);
+      const affectedUpstream = transitiveUpstream.filter(u => anomalousSet.has(u));
+      const P = (det.isAnomalous && transitiveUpstream.length > 0)
+        ? parseFloat((affectedUpstream.length / transitiveUpstream.length).toFixed(4))
+        : 0;
+
+      // Temporal earliness score T(s) in [0, 1]
+      let T = 0;
+      if (det.isAnomalous) {
+        if (tMin !== null && tMax !== null && tMax > tMin && det.onsetMs !== null) {
+          T = parseFloat(Math.max(0, Math.min(1, (tMax - det.onsetMs) / (tMax - tMin))).toFixed(4));
+        } else {
+          T = 1.0; // Simultaneous onset across anomalous services
+        }
+      }
+
+      const R = parseFloat(Math.max(0, Math.min(1, alpha * A + beta * P + gamma * T)).toFixed(4));
+      const inferredFaultType = this._inferFaultCategory(det);
+      const propagationPath = graph.buildPropagationPath(s, anomalousServices);
+      const downstreamCount = graph.getTransitiveDownstream(s).length;
+
+      candidateObjects.push({
+        service: s,
+        rankingScore: R,
+        anomalyScore: A,
+        propagationScore: P,
+        temporalScore: T,
+        anomalousMetrics: det.anomalousMetrics.map(m => ({
+          metric: m.metric,
+          observed: m.observed,
+          zScore: m.zScore,
+          severity: m.normalizedSeverity
+        })),
+        missingMetrics: det.missingMetrics,
+        relevantEvents: det.relevantEvents,
+        evidence: det.evidence,
+        affectedServices: affectedUpstream,
+        propagationPath,
+        inferredFaultType,
+        downstreamCount,
+        onsetTimestamp: det.onsetTimestamp
+      });
+
+      legacyScores[s] = {
+        total: R,
+        anomalyScore: A,
+        propagationScore: P,
+        temporalScore: T,
+        metricsScore: det.metricSeverity,
+        logsScore: det.logSignals.length,
+        eventsScore: det.relevantEvents.length,
+        inferredFaultType
+      };
+    }
+
+    // Deterministic ranking with explicit tie-breakers (leafier service first, then alphabetical)
+    candidateObjects.sort((a, b) => {
+      if (Math.abs(b.rankingScore - a.rankingScore) > 1e-6) return b.rankingScore - a.rankingScore;
+      if (Math.abs(b.anomalyScore - a.anomalyScore) > 1e-6) return b.anomalyScore - a.anomalyScore;
+      if (Math.abs(b.propagationScore - a.propagationScore) > 1e-6) return b.propagationScore - a.propagationScore;
+      if (a.downstreamCount !== b.downstreamCount) return a.downstreamCount - b.downstreamCount;
+      return a.service.localeCompare(b.service);
+    });
+
+    candidateObjects.forEach((c, idx) => { c.rank = idx + 1; });
+
+    const top = candidateObjects[0];
+    const detTop = detection.services[top.service];
+    const durationMs = parseFloat((Number(process.hrtime.bigint() - startNs) / 1e6).toFixed(3));
+
+    return {
+      hasAnomaly: true,
+      status: 'anomaly_localized',
+      method,
+      weights: { alpha, beta, gamma },
+      scoreIsProbability: false,
+      rootCauseService: top.service,
+      rankingScore: top.rankingScore,
+      confidence: top.rankingScore,
+      faultType: top.inferredFaultType,
+      rankedCandidates: candidateObjects.slice(0, 5).map(c => c.service),
+      candidates: candidateObjects,
+      causalPath: top.propagationPath,
+      evidence: {
+        metrics: detTop.anomalousMetrics.map(m => m.evidence),
+        logs: detTop.logSignals,
+        events: detTop.relevantEvents
+      },
+      recommendedAction: this._recommendRemediation(top.service, top.inferredFaultType),
+      scores: legacyScores,
+      topologySource: graph.topologySource,
+      diagnosisLatencyMs: durationMs,
+      inferenceDurationMs: Math.round(durationMs),
       analyzedAt: new Date().toISOString()
     };
   }
 
   /**
-   * Match pod, container, or prefix names cleanly against discovered services.
+   * Baseline 1: Reproducible Seeded Random Ranking across observed candidate services.
+   * Respects the same healthy/insufficient-evidence check so false positive comparisons stay fair.
    */
+  analyzeRandom(input = {}, { seed = 42 } = {}) {
+    const startNs = process.hrtime.bigint();
+    const args = this._normalizeInputToDetectionArgs(input);
+    const graph = ServiceDependencyGraph.fromTopologySnapshot(args.topology);
+    const candidateServices = Array.from(new Set([...args.services, ...graph.getNodes()]));
+
+    const detection = this.detector.detect({
+      frames: args.frames,
+      currentFrame: args.currentFrame,
+      baseline: args.baseline,
+      logs: args.logs,
+      events: args.events,
+      services: candidateServices
+    });
+
+    const hasAnyAnomaly = candidateServices.some(
+      s => detection.services[s]?.isAnomalous && detection.services[s].anomalySeverity >= this.minEvidenceThreshold
+    );
+
+    if (!hasAnyAnomaly || candidateServices.length === 0) {
+      const durationMs = parseFloat((Number(process.hrtime.bigint() - startNs) / 1e6).toFixed(3));
+      return {
+        hasAnomaly: false,
+        status: 'healthy',
+        method: 'random',
+        seed,
+        rootCauseService: null,
+        rankingScore: 0,
+        rankedCandidates: [],
+        candidates: [],
+        diagnosisLatencyMs: durationMs
+      };
+    }
+
+    const rng = mulberry32(seed);
+    const shuffled = candidateServices.map(s => ({
+      service: s,
+      rankingScore: parseFloat(rng().toFixed(4))
+    }));
+    shuffled.sort((a, b) => b.rankingScore - a.rankingScore);
+    shuffled.forEach((c, i) => { c.rank = i + 1; });
+
+    const durationMs = parseFloat((Number(process.hrtime.bigint() - startNs) / 1e6).toFixed(3));
+    return {
+      hasAnomaly: true,
+      status: 'anomaly_localized',
+      method: 'random',
+      seed,
+      rootCauseService: shuffled[0].service,
+      rankingScore: shuffled[0].rankingScore,
+      rankedCandidates: shuffled.slice(0, 5).map(c => c.service),
+      candidates: shuffled,
+      diagnosisLatencyMs: durationMs
+    };
+  }
+
+  /**
+   * Baseline 2: Anomaly-Only Ranking (R(s) = A(s)).
+   */
+  analyzeAnomalyOnly(input = {}) {
+    return this.analyze(input, { alpha: 1.0, beta: 0.0, gamma: 0.0, method: 'anomaly_only' });
+  }
+
+  /**
+   * Improved Evidence-Aware Topology Ranking (`evidence_topology_aware`).
+   * Preserves generic graph/signal rules with zero hardcoded service names:
+   * - Filters single-sample metric jitter via configurable persistence (`minConsecutiveFrames`)
+   * - Distinguishes passive downstream throughput starvation (`starvationOnly`) from intrinsic/local faults
+   * - Validates upstream propagation consistency (excludes callers already suffering intrinsic/earlier failures)
+   * - Applies dependency-explained discount when an upstream node's errors/latency track an active callee failure
+   */
+  analyzeEvidenceAware(input = {}, options = {}) {
+    const startNs = process.hrtime.bigint();
+    const alpha = options.alpha !== undefined ? options.alpha : this.alpha;
+    const beta = options.beta !== undefined ? options.beta : this.beta;
+    const gamma = options.gamma !== undefined ? options.gamma : this.gamma;
+    const minConsecutiveFrames = options.minConsecutiveFrames !== undefined ? options.minConsecutiveFrames : 2;
+    const method = options.method || 'evidence_topology_aware';
+
+    const args = this._normalizeInputToDetectionArgs(input);
+    const graph = ServiceDependencyGraph.fromTopologySnapshot(args.topology);
+    const candidateServices = Array.from(new Set([...args.services, ...graph.getNodes()]));
+
+    if (candidateServices.length === 0) {
+      return {
+        hasAnomaly: false,
+        status: 'insufficient_evidence',
+        method,
+        weights: { alpha, beta, gamma },
+        scoreIsProbability: false,
+        rootCauseService: null,
+        rankingScore: 0,
+        confidence: 0,
+        rankedCandidates: [],
+        candidates: [],
+        message: 'No microservices discovered in target topology'
+      };
+    }
+
+    const detection = this.detector.detect({
+      frames: args.frames,
+      currentFrame: args.currentFrame,
+      baseline: args.baseline,
+      logs: args.logs,
+      events: args.events,
+      services: candidateServices,
+      minConsecutiveFrames
+    });
+
+    const anomalousServices = candidateServices.filter(
+      s => detection.services[s]?.persistentIsAnomalous && detection.services[s].anomalySeverity >= this.minEvidenceThreshold
+    );
+
+    if (anomalousServices.length === 0) {
+      const durationMs = parseFloat((Number(process.hrtime.bigint() - startNs) / 1e6).toFixed(3));
+      return {
+        hasAnomaly: false,
+        status: 'healthy',
+        method,
+        weights: { alpha, beta, gamma },
+        minConsecutiveFrames,
+        scoreIsProbability: false,
+        rootCauseService: null,
+        rankingScore: 0,
+        confidence: 0,
+        faultType: null,
+        rankedCandidates: [],
+        candidates: [],
+        causalPath: [],
+        evidence: { metrics: [], logs: [], events: [] },
+        recommendedAction: null,
+        scores: {},
+        topologySource: graph.topologySource,
+        diagnosisLatencyMs: durationMs,
+        inferenceDurationMs: Math.round(durationMs),
+        analyzedAt: new Date().toISOString()
+      };
+    }
+
+    const anomalousSet = new Set(anomalousServices);
+    const activeNonStarvation = new Set(
+      anomalousServices.filter(s => !detection.services[s]?.starvationOnly)
+    );
+
+    // Temporal bounds computed across active non-starvation anomalous services (fallback to all active)
+    const temporalBasisServices = activeNonStarvation.size > 0 ? Array.from(activeNonStarvation) : anomalousServices;
+    const onsets = temporalBasisServices
+      .map(s => detection.services[s].onsetMs)
+      .filter(t => typeof t === 'number' && Number.isFinite(t));
+    const tMin = onsets.length > 0 ? Math.min(...onsets) : null;
+    const tMax = onsets.length > 0 ? Math.max(...onsets) : null;
+
+    const candidateObjects = [];
+    const legacyScores = {};
+
+    for (const s of candidateServices) {
+      const det = detection.services[s] || {
+        anomalySeverity: 0,
+        persistentIsAnomalous: false,
+        starvationOnly: false,
+        evidenceProfile: {},
+        onsetMs: null,
+        anomalousMetrics: [],
+        missingMetrics: [],
+        relevantEvents: [],
+        logSignals: [],
+        evidence: []
+      };
+
+      const isSvcActive = anomalousSet.has(s);
+      const rawA = Math.max(0, Math.min(1, det.anomalySeverity || 0));
+      const prof = det.evidenceProfile || {};
+      const transitiveUpstream = graph.getTransitiveUpstream(s);
+      const transitiveDownstream = graph.getTransitiveDownstream(s);
+
+      // 1. Evidence-adjusted anomaly severity A_ev(s)
+      let A = rawA;
+      let evidenceRole = 'healthy';
+      if (isSvcActive) {
+        if (det.starvationOnly) {
+          const hasActiveUpstreamCause = transitiveUpstream.some(u => activeNonStarvation.has(u));
+          A = parseFloat((rawA * (hasActiveUpstreamCause ? 0.12 : 0.4)).toFixed(4));
+          evidenceRole = hasActiveUpstreamCause ? 'downstream_starvation_victim' : 'throughput_drop_weak';
+        } else {
+          // Check if s only shows local errors/latency while an active non-starvation callee failed at/before s
+          const hasIntrinsic = Boolean(prof.hasIntrinsicResource || prof.hasLifecycleFailure);
+          const explainingDownstream = transitiveDownstream.filter(d => {
+            if (!activeNonStarvation.has(d)) return false;
+            const dDet = detection.services[d];
+            const dOnsetOk = det.onsetMs === null || dDet.onsetMs === null || dDet.onsetMs <= det.onsetMs + 1500;
+            return dOnsetOk && (dDet.anomalySeverity >= rawA * 0.65 || dDet.evidenceProfile?.hasIntrinsicResource || dDet.evidenceProfile?.hasLifecycleFailure);
+          });
+
+          if (!hasIntrinsic && explainingDownstream.length > 0) {
+            A = parseFloat((rawA * 0.72).toFixed(4));
+            evidenceRole = 'dependency_induced_symptom';
+          } else {
+            evidenceRole = hasIntrinsic ? 'intrinsic_fault_candidate' : 'local_app_fault_candidate';
+          }
+        }
+      }
+
+      // 2. Evidence-aware propagation consistency P_ev(s) in [0, 1]
+      const consistentUpstream = [];
+      const starvedDownstream = [];
+      let P = 0;
+
+      if (isSvcActive && !det.starvationOnly) {
+        for (const u of transitiveUpstream) {
+          if (!anomalousSet.has(u)) continue;
+          const uDet = detection.services[u];
+          const uProf = uDet.evidenceProfile || {};
+          // Caller u must display downstream-propagatable symptom (errors/latency/timeout logs)
+          if (!uProf.hasPropagatableSymptom) continue;
+          // Exclude caller u if u shows intrinsic/lifecycle failure no later than s, or failed strictly earlier
+          const uIntrinsic = Boolean(uProf.hasIntrinsicResource || uProf.hasLifecycleFailure);
+          const uAtOrBeforeS = uDet.onsetMs === null || det.onsetMs === null || uDet.onsetMs <= det.onsetMs + 500;
+          const uStrictlyEarlier = uDet.onsetMs !== null && det.onsetMs !== null && uDet.onsetMs < det.onsetMs - 1000;
+          if ((uIntrinsic && uAtOrBeforeS) || uStrictlyEarlier) continue;
+          consistentUpstream.push(u);
+        }
+
+        for (const d of transitiveDownstream) {
+          if (anomalousSet.has(d) && detection.services[d]?.starvationOnly) {
+            starvedDownstream.push(d);
+          }
+        }
+
+        const pUp = transitiveUpstream.length > 0 ? (consistentUpstream.length / transitiveUpstream.length) : 0;
+        const pStarv = transitiveDownstream.length > 0 ? (starvedDownstream.length / transitiveDownstream.length) : 0;
+
+        if (transitiveUpstream.length > 0) {
+          P = parseFloat(Math.min(1.0, pUp + 0.5 * pStarv).toFixed(4));
+        } else {
+          // Entry nodes with 0 upstream callers can still corroborate fault via downstream starvation
+          P = parseFloat(pStarv.toFixed(4));
+        }
+      }
+
+      // 3. Temporal earliness score T(s) in [0, 1]
+      let T = 0;
+      if (isSvcActive && !det.starvationOnly) {
+        if (tMin !== null && tMax !== null && tMax > tMin && det.onsetMs !== null) {
+          T = parseFloat(Math.max(0, Math.min(1, (tMax - det.onsetMs) / (tMax - tMin))).toFixed(4));
+        } else {
+          T = 1.0;
+        }
+      }
+
+      const R = parseFloat(Math.max(0, Math.min(1, alpha * A + beta * P + gamma * T)).toFixed(4));
+      const inferredFaultType = this._inferFaultCategory(det);
+      const propagationPath = graph.buildPropagationPath(s, anomalousServices);
+      const downstreamCount = transitiveDownstream.length;
+
+      candidateObjects.push({
+        service: s,
+        rankingScore: R,
+        anomalyScore: A,
+        rawAnomalyScore: rawA,
+        propagationScore: P,
+        temporalScore: T,
+        evidenceRole,
+        starvationOnly: Boolean(det.starvationOnly),
+        anomalousMetrics: det.anomalousMetrics.map(m => ({
+          metric: m.metric,
+          observed: m.observed,
+          zScore: m.zScore,
+          severity: m.normalizedSeverity
+        })),
+        missingMetrics: det.missingMetrics,
+        relevantEvents: det.relevantEvents,
+        evidence: det.evidence,
+        affectedServices: [...consistentUpstream, ...starvedDownstream],
+        propagationPath,
+        inferredFaultType,
+        downstreamCount,
+        onsetTimestamp: det.onsetTimestamp
+      });
+
+      legacyScores[s] = {
+        total: R,
+        anomalyScore: A,
+        rawAnomalyScore: rawA,
+        propagationScore: P,
+        temporalScore: T,
+        evidenceRole,
+        metricsScore: det.metricSeverity,
+        logsScore: det.logSignals.length,
+        eventsScore: det.relevantEvents.length,
+        inferredFaultType
+      };
+    }
+
+    candidateObjects.sort((a, b) => {
+      if (Math.abs(b.rankingScore - a.rankingScore) > 1e-6) return b.rankingScore - a.rankingScore;
+      if (Math.abs(b.anomalyScore - a.anomalyScore) > 1e-6) return b.anomalyScore - a.anomalyScore;
+      if (Math.abs(b.propagationScore - a.propagationScore) > 1e-6) return b.propagationScore - a.propagationScore;
+      if (a.downstreamCount !== b.downstreamCount) return a.downstreamCount - b.downstreamCount;
+      return a.service.localeCompare(b.service);
+    });
+
+    candidateObjects.forEach((c, idx) => { c.rank = idx + 1; });
+
+    const top = candidateObjects[0];
+    const detTop = detection.services[top.service];
+    const durationMs = parseFloat((Number(process.hrtime.bigint() - startNs) / 1e6).toFixed(3));
+
+    return {
+      hasAnomaly: true,
+      status: 'anomaly_localized',
+      method,
+      weights: { alpha, beta, gamma },
+      minConsecutiveFrames,
+      scoreIsProbability: false,
+      rootCauseService: top.service,
+      rankingScore: top.rankingScore,
+      confidence: top.rankingScore,
+      faultType: top.inferredFaultType,
+      rankedCandidates: candidateObjects.slice(0, 5).map(c => c.service),
+      candidates: candidateObjects,
+      causalPath: top.propagationPath,
+      evidence: {
+        metrics: detTop.anomalousMetrics.map(m => m.evidence),
+        logs: detTop.logSignals,
+        events: detTop.relevantEvents
+      },
+      recommendedAction: this._recommendRemediation(top.service, top.inferredFaultType),
+      scores: legacyScores,
+      topologySource: graph.topologySource,
+      diagnosisLatencyMs: durationMs,
+      inferenceDurationMs: Math.round(durationMs),
+      analyzedAt: new Date().toISOString()
+    };
+  }
+
+  /**
+   * Run all comparable baselines and ablation weight configurations on identical observations.
+   */
+  analyzeAllVariants(input = {}, { seed = 42, minConsecutiveFrames = 2 } = {}) {
+    return {
+      random: this.analyzeRandom(input, { seed }),
+      anomaly_only: this.analyze(input, { alpha: 1.0, beta: 0.0, gamma: 0.0, method: 'anomaly_only' }),
+      anomaly_topology: this.analyze(input, { alpha: 0.625, beta: 0.375, gamma: 0.0, method: 'anomaly_topology' }),
+      anomaly_temporal: this.analyze(input, { alpha: 0.7143, beta: 0.0, gamma: 0.2857, method: 'anomaly_temporal' }),
+      topology_aware: this.analyze(input, { alpha: this.alpha, beta: this.beta, gamma: this.gamma, method: 'topology_aware' }),
+      evidence_topology_aware: this.analyzeEvidenceAware(input, {
+        alpha: this.alpha,
+        beta: this.beta,
+        gamma: this.gamma,
+        minConsecutiveFrames,
+        method: 'evidence_topology_aware'
+      })
+    };
+  }
+
+  _inferFaultCategory(det) {
+    const joined = [...(det.relevantEvents || []), ...(det.logSignals || [])].join(' ');
+    const metrics = det.anomalousMetrics || [];
+
+    if (/OOMKilled|memory_leak|out\s*of\s*memory|heap.*out/i.test(joined)) return 'memory_leak';
+    if (/database|postgres|pool.*timeout|DB_CONNECTION_ERROR|DatabaseError|SQLException/i.test(joined)) return 'database_error';
+    if (/payment.*declined|PAYMENT_FAILED|payment_fail/i.test(joined)) return 'payment_failure';
+    if (/CrashLoopBackOff|ProcessKilled|ServiceDown|SIGKILL/i.test(joined)) return 'pod_crash';
+    if (/Unhealthy|ReadinessFailed|HTTP\s*503|service_outage/i.test(joined)) return 'service_outage';
+    if (/timeout|ETIMEDOUT|HTTP\s*504/i.test(joined)) return 'service_timeout';
+
+    if (metrics.some(m => m.metric === 'cpuMillicores' || m.metric === 'cpuThrottledRatio')) return 'cpu_saturation';
+    if (metrics.some(m => m.metric === 'memoryMb')) return 'memory_leak';
+    if (metrics.some(m => m.metric === 'restarts' || m.metric === 'availability')) return 'pod_crash';
+    if (metrics.some(m => m.metric === 'latencyMs')) return 'latency_degradation';
+    if (metrics.some(m => m.metric === 'errorRate')) return 'http_error_spike';
+    return 'unknown';
+  }
+
   _matchService(name, services) {
     if (!name) return null;
     const str = String(name).trim();
@@ -262,65 +748,11 @@ class MultimodalRcaEngine {
     const ci = services.find(s => s.toLowerCase() === lower);
     if (ci) return ci;
 
-    // Prefix match (e.g. "payment-service-7f9b8c-xyz" -> "payment-service")
     const prefix = services.find(s => lower.startsWith(s.toLowerCase()) || s.toLowerCase().startsWith(lower));
     if (prefix) return prefix;
 
-    // Embedded match (e.g. Docker Compose "myproj-payment-service-1" -> "payment-service")
     const sortedLongestFirst = [...services].sort((a, b) => b.length - a.length);
     return sortedLongestFirst.find(s => lower.includes(s.toLowerCase())) || null;
-  }
-
-  /**
-   * Reconstruct causal dependency propagation path (Ingress -> Intermediate -> Root Cause) using BFS.
-   */
-  _buildCausalPath(rootCause, dependencies, services) {
-    if (!rootCause) return [];
-
-    const ingressNodes = services.filter(s => /gateway|ingress|frontend|proxy|web|bff|edge/i.test(s));
-
-    // Shortest-path BFS from any ingress node to rootCause along directed edges
-    for (const startNode of ingressNodes) {
-      if (startNode === rootCause) return [rootCause];
-      const queue = [[startNode]];
-      const visited = new Set([startNode]);
-
-      while (queue.length > 0) {
-        const currentPath = queue.shift();
-        const tail = currentPath[currentPath.length - 1];
-        const outgoing = dependencies.filter(d => d.source === tail).map(d => d.target);
-
-        for (const next of outgoing) {
-          if (next === rootCause) {
-            return [...currentPath, next];
-          }
-          if (!visited.has(next)) {
-            visited.add(next);
-            queue.push([...currentPath, next]);
-          }
-        }
-      }
-    }
-
-    // Fallback: backwards parent hop walk from rootCause
-    const path = [rootCause];
-    let curr = rootCause;
-    for (let hop = 0; hop < 4; hop++) {
-      const incoming = dependencies.find(d => d.target === curr);
-      if (incoming && !path.includes(incoming.source)) {
-        path.unshift(incoming.source);
-        curr = incoming.source;
-      } else {
-        break;
-      }
-    }
-
-    const primaryIngress = ingressNodes[0];
-    if (primaryIngress && !path.includes(primaryIngress) && path.length === 1) {
-      path.unshift(primaryIngress);
-    }
-
-    return path;
   }
 
   _recommendRemediation(service, faultType) {
@@ -357,3 +789,4 @@ class MultimodalRcaEngine {
 }
 
 module.exports = MultimodalRcaEngine;
+module.exports.mulberry32 = mulberry32;

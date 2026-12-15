@@ -7,11 +7,11 @@
 [![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-Tracing-orange.svg)](https://opentelemetry.io/)
 [![Prometheus](https://img.shields.io/badge/Prometheus-Metrics-red.svg)](https://prometheus.io/)
 
-A distributed, observable, and failure-injectable microservices platform developed as an experimental testbed for the research project:
+A distributed, observable, and failure-injectable microservices platform paired with a deterministic, telemetry-driven, topology-aware Root Cause Analysis (RCA) engine and reproducible benchmarking harness:
 
-> **"Multimodal Root Cause Analysis and Self-Healing Framework for Kubernetes-Based Microservices"**
+> **"Topology-Aware Root Cause Analysis for Multi-Service Failures in Kubernetes Using Statistical Anomaly Detection"**
 
-*Note: This repository contains the sample microservices application monitored and analyzed by the RCA framework. It does not implement the AI/RCA inference engine itself.*
+See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md), [ARCHITECTURE.md](ARCHITECTURE.md), [EXPERIMENTS.md](EXPERIMENTS.md), [RESULTS.md](RESULTS.md), and [RESEARCH_PAPER.md](RESEARCH_PAPER.md) for full technical documentation and experimental results.
 
 ---
 
@@ -717,6 +717,42 @@ Runs unit, health probe, error handling, pricing calculation, and fault injectio
 | Traces not appearing in Jaeger | OTLP endpoint is incorrect or Jaeger is not reachable. | Ensure `OTEL_EXPORTER_OTLP_ENDPOINT` is reachable (e.g. `http://jaeger:4318` in Docker/K8s). |
 | Readiness probe fails (`/ready` returns 503) | Database connectivity check failed. | Inspect the `dependencies` JSON object in the `/ready` response. |
 | Inconsistent order status | Payment failed without releasing inventory. | Check logs for `Executing compensating rollback: Releasing inventory`. Verify `order-service` can reach `inventory-service:3003`. |
+
+---
+
+## 13. Topology-Aware RCA Engine & Reproducible Commands
+
+```bash
+# 1. Start local Kind/Minikube Kubernetes cluster & apply manifests (requires running Docker daemon)
+./scripts/k8s-setup.sh
+
+# 2. Run automated unit & validation tests (all phases including ground-truth invariance)
+npm test
+
+# 3. Start the interactive RCA dashboard & live 5-service HTTP cluster on http://localhost:8081
+npm run demo
+
+# 4. Collect healthy baseline telemetry via API (when dashboard daemon is running)
+curl -X POST http://localhost:8081/api/baseline/collect -H "Content-Type: application/json" -d '{"durationMs":4500,"intervalMs":500}'
+
+# 5. Inject a fault via API & run statistical/topology-aware RCA
+curl -X POST http://localhost:8081/api/chaos/inject -H "Content-Type: application/json" -d '{"targetNamespace":"local-cluster","targetService":"inventory-service","faultType":"db-failure"}'
+curl -X POST http://localhost:8081/api/rca/analyze -H "Content-Type: application/json" -d '{"namespace":"local-cluster"}'
+
+# 6. Execute reproducible 36-trial live Kubernetes benchmark suite (JSON/CSV export)
+kubectl --context docker-desktop -n rca-microservices port-forward svc/prometheus 19090:9090 &
+npm run experiments:k8s
+
+# (Alternative: 36-trial local HTTP process benchmark suite)
+npm run experiments:run
+
+# 7. Generate publication PNG & PDF charts from Kubernetes results
+python3 generate_experiment_charts.py --input harness/results/k8s_experiment_results.json --out figures/k8s
+
+# 8. Clean up cluster faults / stop Kubernetes cluster
+curl -X POST http://localhost:8081/api/chaos/restore
+# kind delete cluster --name rca-kind
+```
 
 ---
 

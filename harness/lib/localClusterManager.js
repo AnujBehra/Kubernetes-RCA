@@ -300,16 +300,8 @@ class LocalClusterManager {
       timeout: 3000
     });
 
-    this.eventsBuffer.push({
-      id: `ev-${Date.now()}`,
-      tsMs: Date.now(),
-      reason: 'FaultInjected',
-      message: `Chaos '${faultType}' injected into ${targetService}`,
-      involvedObject: { kind: 'Deployment', name: targetService },
-      lastTimestamp: new Date().toISOString(),
-      count: 1
-    });
-
+    // Note: Ground truth ({ groundTruthService, faultType, injectedAt }) is returned strictly
+    // to EvaluationMetrics and never injected into observable event buffers to prevent leakage.
     return {
       groundTruthService: targetService,
       faultType,
